@@ -65,10 +65,10 @@ elif argv[1] == 'Auto_FetchingChallengeSecrecy':
   match = matchAgainstList([
     re_illegal_submission,
     '∃',
-    'senc(~chall,',
-    re.compile(r'Client_Out\(.+~chall'),
+    'senc(~id,',
+    re.compile(r'Client_Out\(.+~id'),
     re.compile(r'!Submission.+ ▶. #t1'),
-    '!KU( ~chall',
+    '!KU( ~id',
     '!KU( kdf(<$NR, \'g\'^(~r*',
   ], lines)
 elif argv[1] == 'Secrecy_SourceSubmission':
@@ -84,7 +84,7 @@ elif argv[1] == 'Secrecy_SourceSubmission':
     '!Submission',
     '!KU( ~msg',
     '∀',
-    re.compile(r'Client_Out\(.+~chall'),
+    re.compile(r'Client_Out\(.+~id'),
     '∃',
   ], lines)
 elif argv[1] == 'Secrecy_JournalistSubmission':
@@ -94,7 +94,7 @@ elif argv[1] == 'Secrecy_JournalistSubmission':
     re_illegal_submission,
     '!KU( ~msg )',
     'Fetched( ~id ) @ #x',
-    re.compile(r'Client_Out\(.+~chall \)'),
+    re.compile(r'Client_Out\(.+~id \)'),
     re.compile(r'!Submission\( \$Server'),
     '!LongTerm_Source',
     re.compile(r'^\(*∃'),

@@ -410,24 +410,24 @@ rule ServerChallenge[color=#c24bb8,no_derivcheck]:
   let pk = 'g'^k1
       ss = 'g'^k2
       cts = <ct1, ct2, ss, pk>
-      challenge = senc(~chall, kdf(<$NR, ss^~r>))
+      challenge = senc(~id, kdf(<$NR, ss^~r>))
   in
   [ Server_In(~sess, $NR, 'request')
   , !Submission($NR, ~id, cts)
-  , Fr(~r), Fr(~chall) ]
+  , Fr(~r) ]
   --[ ServerSource(<pk^~r, challenge>)
-    , ClientSource(~chall)
-    , FetchStart(~id, $NR, ss^~r, ~chall)
+    , ClientSource(~id)
+    , FetchStart(~id, $NR, ss^~r)
     , ClassicSecret(~r)
     , IsSubmission(~id, cts)
     , PrePQAttack() ]->
   [ Server_Out(~sess, $NR, <pk^~r, challenge>)
-  , Challenged($NR, ~sess, ~id, ~chall, ct1, ct2) ]
+  , Challenged($NR, ~sess, ~id, ct1, ct2) ]
 
 rule ServerChallengeSuccess[color=#c24bb8]:
-  [ Challenged($NR, ~sess, ~id, ~chall, ct1, ct2)
+  [ Challenged($NR, ~sess, ~id, ct1, ct2)
   , FetchToken(~id)
-  , Server_In(~sess, $NR, ~chall) ]
+  , Server_In(~sess, $NR, ~id) ]
   --[ Fetched(~id)
     , PrePQAttack() ]->
   [ Server_Out(~sess, $NR, <ct1, ct2>) ]
@@ -525,8 +525,8 @@ lemma Easy_SubmissionEquality[reuse]:
 
 // Auto-provable in 2345.66s (Tamarin server)
 lemma Auto_FetchingSharedSecretSecrecySourceSubmission[reuse]:
-  "All id nr ss chall j_fetch_pk #t1 #t2 #t3 #t4.
-        ( FetchStart(id, nr, ss, chall) @ #t1
+  "All id nr ss j_fetch_pk #t1 #t2 #t3 #t4.
+        ( FetchStart(id, nr, ss) @ #t1
         & Fetched(id) @ #t2
         & SourceSubmissionFor(id, j_fetch_pk) @ #t3
         & !KU(ss) @ #t4
@@ -537,8 +537,8 @@ lemma Auto_FetchingSharedSecretSecrecySourceSubmission[reuse]:
 
 // Auto-provable in 3648.20s (Tamarin server)
 lemma Auto_FetchingSharedSecretSecrecyJournalistSubmission[reuse]:
-  "All id nr ss chall s_fetch_pk #t1 #t2 #t3 #t4 #t5.
-        ( FetchStart(id, nr, ss, chall) @ #t1
+  "All id nr ss s_fetch_pk #t1 #t2 #t3 #t4 #t5.
+        ( FetchStart(id, nr, ss) @ #t1
         & Fetched(id) @ #t2
         & JournalistSubmissionFor(id, s_fetch_pk) @ #t3
         & SourceFetchPk(s_fetch_pk) @ #t4
@@ -547,14 +547,14 @@ lemma Auto_FetchingSharedSecretSecrecyJournalistSubmission[reuse]:
     ==>   (Ex #x. Reveal_Source_Fetching(s_fetch_pk) @ #x & #x < #t2)"
 
 lemma Auto_FetchingChallengeSecrecy[reuse]:
-  "All id nr ss chall #t1 #t2 #t4.
-          FetchStart(id, nr, ss, chall) @ #t1
+  "All id nr ss #t1 #t2 #t4.
+          FetchStart(id, nr, ss) @ #t1
         & Fetched(id) @ #t2
-        & !KU(chall) @ #t4 & #t4 < #t2
+        & !KU(id) @ #t4 & #t4 < #t2
         & ( (Ex j_fetch_pk #t2. SourceSubmissionFor(id, j_fetch_pk) @ #t2)
           | (Ex s_fetch_pk #t2 #t3. JournalistSubmissionFor(id, s_fetch_pk) @ #t2
               & SourceFetchPk(s_fetch_pk) @ #t3))
-    ==>   (Ex #x. !KU(ss) @ #x & #x < #t4)
+    ==>   (Ex ss_any #t0 #x. FetchStart(id, nr, ss_any) @ #t0 & !KU(ss_any) @ #x & #x < #t4)
         | (Ex #x. SecureDropInstanceCompromise(nr) @ #x)"
 
 lemma Secrecy_SourceSubmission:
