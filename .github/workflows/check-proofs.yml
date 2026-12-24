@@ -1,0 +1,24 @@
+name: Check proofs
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check-proofs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # "make check-proofs-current" requires commit history
+          persist-credentials: false
+
+      - name: Check that proofs are up-to-date with the model
+        run: make check-proofs-current
+
+      - name: Check that all lemmas are proven
+        run: make check-proofs-complete
