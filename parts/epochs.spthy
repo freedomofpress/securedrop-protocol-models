@@ -1,41 +1,47 @@
 // Key Epochs
 //
-// The global key epoch is represented by the EpochState(epoch) fact, where
-// `epoch` is an opaque public value.  Epoch-dependent rules consume
-// EpochState(epoch) and emit an identical EpochState(epoch).  Epoch-transition
-// rules consume EpochState(~prev) and emit a fresh EpochState(~next).
+// The global key epoch has two representations, both of which treat `epoch` as
+// an opaque public value.
 //
-// This approach lets us treat the epoch's identifier as an opaque value and
-// reason only about the current EpochState(epoch) fact and the time-point when
-// it was emitted, rather than accumulating facts about individual epochs'
-// identifiers, whether they have ended, etc.  However, if it turns out to be
-// too proof-inefficient, we can optimize by:
+// Epoch-transition rules consume EpochState(~prev) and emit fresh
+// EpochState(~next), so that there's only one current epoch at any given time,
+// as well as persistent !Epoch(~next), for use by other rules.
 //
-// 1. having {First,Next}_Epoch also emit a persistent !Epoch(epoch) fact; and
-//
-// 2. using a restriction like:
-//
-//      EpochCurrent(epoch) @ #i
-//    & EpochEnd(epoch) @ #j
-//  ==> #i < #j
+// Epoch-dependent rules premise on !Epoch(epoch) and use CurrentEpoch(epoch),
+// such that:
 
+// An epoch `epoch` is the current epoch if it hasn't ended yet.  (By
+// !Epoch(epoch) below, it must have started already.)
+restriction IsCurrentEpoch:
+  "All epoch #t1 #t2.
+      CurrentEpoch(epoch) @ #t1
+    & EpochEnded(epoch) @ #t2
+  ==> #t1 < #t2"
+
+// The first epoch must be initialized.
+rule First_Epoch:
+  [ Fr(~first) ]
+  --[ EpochInit(~first)
+    , EpochStarted(~first) ]->
+  [ Out(~first)
+  , EpochState(~first)
+  , !Epoch(~first) ]
+
+// There can be at most one first epoch.  Any trace with EpochInit(epoch)
+// actions that diverge in either time-point or `epoch` values is discarded.
 restriction SingleEpochInit:
   "All e1 e2 #t1 #t2.
     EpochInit(e1) @ #t1
   & EpochInit(e2) @ #t2
-==> #t1 = #t2"  // implies e1 = e2
+==> #t1 = #t2
+  & e1 = e2"
 
-rule First_Epoch:
-  [ Fr(~first) ]
-  --[ EpochInit(~first)
-    , EpochStart(~first) ]->
-  [ Out(~first)
-  , EpochState(~first) ]
-
+// On subsequent transitions, the previous epoch ends and the next epoch starts.
 rule Next_Epoch:
   [ EpochState(~prev)
   , Fr(~next) ]
-  --[ EpochEnd(~prev)
-    , EpochStart(~next) ]->
+  --[ EpochEnded(~prev)
+    , EpochStarted(~next) ]->
   [ Out(~next)
-  , EpochState(~next) ]
+  , EpochState(~next)
+  , !Epoch(~next) ]

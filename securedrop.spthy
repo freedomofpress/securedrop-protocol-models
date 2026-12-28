@@ -133,15 +133,23 @@ lemma Easy_SourceAPKEKeySecrecy[reuse]:
 //
 // TODO: lemmas
 
+// Test the initial and next transitions.
 lemma Epoch_Executability:
   exists-trace
   "Ex e1 e2 #t1 #t2 #t3.
     EpochInit(e1) @ #t1
-  & EpochEnd(e1) @ #t2
-  & EpochStart(e2) @ #t2
+  & EpochEnded(e1) @ #t2
+  & EpochStarted(e2) @ #t2
   & #t1 < #t2
-  & EpochEnd(e2) @ #t3
+  & EpochEnded(e2) @ #t3
   & #t2 < #t3"
+
+// If `epoch` is the current epoch at time t1, it must have been started at some
+// previous time t0.
+lemma Easy_CurrentEpochStarted:
+  "All epoch #t1. CurrentEpoch(epoch) @ #t1
+    ==> ( Ex #t0. EpochStarted(epoch) @ #t0
+        & #t0 < #t1)"
 
 // Journalist Enrollment
 
@@ -215,16 +223,16 @@ rule Journalist_Register_Epoch_Key[color=#ffee00]:
       sig_j_stk = sign(<'j-sig-stk', j_epke_pk, j_eapke_pk, epoch>, ~j_sig_sk)
   in
   [ !LongTerm_Journalist_SIG_Key($NR, $J, ~j_sig_sk)
-  , EpochState(epoch)
+  , !Epoch(epoch)
   , Fr(~j_epke_sk)
   , Fr(~j_eapke_sk) ]
   --[ Honest(j_epke_pk)
     , Honest(j_eapke_pk)
+    , CurrentEpoch(epoch)
     , IsJournalistEPKEKey(~j_epke_sk, epoch)
     , IsJournalistEAPKEKey(~j_eapke_sk, epoch)
     , PrePQAttack() ]->
   [ Out(<j_epke_pk, j_eapke_pk, epoch, sig_j_stk>)
-  , EpochState(epoch)
   , !Journalist_Epoch_Key($J, ~j_epke_sk, ~j_eapke_sk, epoch)
   , !NonPQSecKey(~j_epke_sk) ]
 
@@ -270,11 +278,11 @@ rule Source_Send[color=#58a820,no_derivcheck]:
   [ !LongTerm_Source_Key(s_fetching_sk, s_pke_sk, s_apke_sk)
   , !Public_Newsroom_Key($NR, nr_pk)
   , In(<j_sig_pk, j_fetching_pk, j_apke_pk, j_epke_pk, j_eapke_pk, sig_j_sig_pk, sig_j_ltk, sig_j_stk>)
-  , EpochState(epoch)
+  , !Epoch(epoch)
   , Fr(~sess), Fr(~x), Fr(~msg), Fr(~id) ]
-  --[
+  --[ CurrentEpoch(epoch)
       // check signatures of journalist's long-term signature and short-term encryption keys
-      Eq(verify(sig_j_sig_pk, <'nr-sig', j_sig_pk>, nr_pk), true)
+    , Eq(verify(sig_j_sig_pk, <'nr-sig', j_sig_pk>, nr_pk), true)
     , Eq(verify(sig_j_ltk, <'j-sig-ltk', j_fetching_pk, j_apke_pk>, j_sig_pk), true)
     , Eq(verify(sig_j_stk, <'j-sig-stk', j_epke_pk, j_eapke_pk, epoch>, j_sig_pk), true)
       // Actions for Lemmas
@@ -290,7 +298,6 @@ rule Source_Send[color=#58a820,no_derivcheck]:
     ]->
   [ !Submission($NR, ~id, cts)
   , FetchToken(~id)
-  , EpochState(epoch)
   , !APKE_MessageSpace(pt1)
   , !PKE_MessageSpace(pt2)
   , !NonPQSecKey(~x) ]
