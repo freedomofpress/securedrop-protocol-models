@@ -110,7 +110,7 @@ elif argv[1] == 'Secrecy_JournalistSubmission':
     re.compile(r'^\(*∃'),
     re.compile(r'^\(*∀'),
   ], lines)
-elif argv[1] == 'Agreement_Source' or argv[1] == 'Agreement_Journalist':
+elif argv[1].startswith('Agreement_'):
   match = matchAgainstList([
     re_illegal_submission,
     re.compile(r'∃.+Reveal'),

@@ -566,6 +566,7 @@ lemma Easy_SessionSecrecy[reuse]:
 lemma Easy_EphemeralDHSecrecy[reuse]:
   "All x #t1 #t2. ClassicSecret(x) @ #t1 & !KU(x) @ #t2 ==> (Ex #x. PQAttack() @ #x & #x < #t2)"
 
+// A message that a journalist accepts from some source S was sent by S.
 lemma Agreement_Source[reuse]:
   "All j_eapke_pk j_fetching_pk nr  s_fetch_pk s_apke_pk m #t.
         Journalist_Received(j_eapke_pk, j_fetching_pk, nr, s_fetch_pk, s_apke_pk, m) @ #t
@@ -574,6 +575,7 @@ lemma Agreement_Source[reuse]:
         | (Ex #x. Reveal_Journalist_EAPKE(j_eapke_pk) @ #x & #x < #t)
         | (Ex #x. Reveal_Source_APKE(s_apke_pk) @ #x & #x < #t)"
 
+// A message that a source accepts from some journalist J was sent by J.
 lemma Agreement_Journalist[reuse]:
   "All j_apke_pk nr s_apke_pk s_fetch_pk m #t.
         Source_Received(s_apke_pk, s_fetch_pk, j_apke_pk, nr, m) @ #t
@@ -582,6 +584,26 @@ lemma Agreement_Journalist[reuse]:
         | (Ex #x. Reveal_Source_APKE(s_apke_pk) @ #x & #x < #t)
         | (Ex j_sig_pk #x. Reveal_Journalist_SIG_Key(nr, j_sig_pk) @ #x & #x < #t)
         | (Ex #x. Reveal_Newsroom_Key(nr) @ #x & #x < #t)"
+
+// The APKE key that a source uses at time t to encrypt to some journalist J in
+// epoch E was registered by some honest journalist for E prior to t.
+lemma Agreement_JournalistEpochKey:
+  "All
+      id m #t
+      s_fetch_pk s_apke_pk
+      j_eapke_pk j_fetching_pk
+      nr epoch.
+    SourceSubmission(id, s_fetch_pk, s_apke_pk, j_eapke_pk, j_fetching_pk, nr, epoch, m) @ #t
+    ==> ( Ex eapke_sk #x.
+            IsJournalistEAPKEKey(eapke_sk, epoch) @ #x
+          & j_eapke_pk = pk(eapke_sk)
+          & #x < #t )
+      | ( Ex j_sig_pk #x.
+            Reveal_Journalist_SIG_Key(nr, j_sig_pk) @ #x
+          & #x < #t )
+      | ( Ex #x.
+            Reveal_Newsroom_Key(nr) @ #x
+          & #x < #t )"
 
 lemma Easy_SubmissionEquality[reuse]:
   "All id cts1 cts2 #t1 #t2. IsSubmission(id, cts1) @ #t1 & Submit(id, cts2) @ #t2 ==> cts1 = cts2"
