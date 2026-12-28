@@ -1,0 +1,33 @@
+// Key Epochs
+//
+// A newsroom `NR`'s current key epoch is represented by the EpochState(epoch,
+// $NR) fact, where `epoch` is an opaque value assumed to be public (i.e., sent
+// on the network).  Epoch-dependent rules consume EpochState(epoch, $NR) and
+// emit an identical EpochState(epoch, $NR).  Epoch-transition rules consume
+// EpochState(~prev, $NR) and emit a fresh EpochState(~next, $NR).  This
+// approach lets us treat the epoch's identifier as an opaque value and reason
+// only about the current EpochState(epoch, $NR) fact and the time-point when it
+// was emitted, rather than accumulating facts about individual epochs'
+// identifiers, whether they have ended, etc.
+
+restriction SingleEpochInit:
+  "All nr e1 e2 #t1 #t2.
+    EpochInit(nr, e1) @ #t1
+  & EpochInit(nr, e2) @ #t2
+==> #t1 = #t2"  // implies e1 = e2
+
+rule First_Epoch:
+  [ !SecureDropInstance($NR)
+  , Fr(~first) ]
+  --[ EpochInit($NR, ~first)
+    , EpochStart($NR, ~first) ]->
+  [ Out(~first)
+  , EpochState(~first, $NR) ]
+
+rule Next_Epoch:
+  [ EpochState(~prev, $NR)
+  , Fr(~next) ]
+  --[ EpochEnd($NR, ~prev)
+    , EpochStart($NR, ~next) ]->
+  [ Out(~next)
+  , EpochState(~next, $NR) ]

@@ -9,6 +9,7 @@ functions: kdf/1, bot/0
 #include "parts/apke.spthy"
 #include "parts/pke.spthy"
 #include "parts/channel.spthy"
+#include "parts/epochs.spthy"
 
 // PQ Attacker
 rule PQAttackerStart[color=#ff6961]:
@@ -125,6 +126,20 @@ lemma Easy_SourcePKEKeySecrecy[reuse]:
 lemma Easy_SourceAPKEKeySecrecy[reuse]:
   "All apke_sk #t1 #t2. IsSourceAPKEKey(apke_sk) @ #t1 & !KU(apke_sk) @ #t2
     ==> (Ex #x. Reveal_Source_APKE(pk(apke_sk)) @ #x & #x < #t2)"
+
+// Key Epochs
+//
+// The epoch clock itself is modeled in parts/epochs.spthy.
+
+lemma Epoch_Executability:
+  exists-trace
+  "Ex nr e1 e2 #t1 #t2 #t3.
+    EpochInit(nr, e1) @ #t1
+  & EpochEnd(nr, e1) @ #t2
+  & EpochStart(nr, e2) @ #t2
+  & #t1 < #t2
+  & EpochEnd(nr, e2) @ #t3
+  & #t2 < #t3"
 
 // Journalist Enrollment
 
