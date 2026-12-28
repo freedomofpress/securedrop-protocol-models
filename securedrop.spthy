@@ -251,14 +251,26 @@ rule Reveal_Journalist_EAPKE[color=#ff6961]:
     , AdversaryActivity() ]->
   [ Out(~j_eapke_sk) ]
 
+// For all journalists' short-term PKE keys across all epochs, if the attacker
+// knows some key at time t2, either it was revealed at some time x prior to t2
+// *and* before potentially being deleted; or there was a PQ attack prior to t2.
 lemma Easy_JournalistEPKEKeySecrecy[reuse]:
-  "All k e #t1 #t2. IsJournalistEPKEKey(k, e) @ #t1 & !KU(k) @ #t2
-    ==>   (Ex #x. Reveal_Journalist_EPKE(pk(k)) @ #x & #x < #t2)
+  "All epke_sk epoch #t1 #t2. IsJournalistEPKEKey(epke_sk, epoch) @ #t1 & !KU(epke_sk) @ #t2
+    ==>   ( Ex #x. Reveal_Journalist_EPKE(pk(epke_sk)) @ #x & #x < #t2
+          & ( All eapke_sk #d.
+              JournalistEpochKeysDeleted(epke_sk, eapke_sk, epoch) @ #d
+              ==> #x < #d ) )
         | (Ex #x. PQAttack() @ #x & #x < #t2)"
 
+// For all journalists' short-term APKE keys across all epochs, if the attacker
+// knows some key at time t2, it was revealed at some time x prior to t2 *and*
+// before potentially being deleted.
 lemma Easy_JournalistEAPKEKeySecrecy[reuse]:
-  "All k e #t1 #t2. IsJournalistEAPKEKey(k, e) @ #t1 & !KU(k) @ #t2
-    ==> (Ex #x. Reveal_Journalist_EAPKE(pk(k)) @ #x & #x < #t2)"
+  "All eapke_sk epoch #t1 #t2. IsJournalistEAPKEKey(eapke_sk, epoch) @ #t1 & !KU(eapke_sk) @ #t2
+    ==> ( Ex #x. Reveal_Journalist_EAPKE(pk(eapke_sk)) @ #x & #x < #t2
+        & ( All epke_sk #d.
+            JournalistEpochKeysDeleted(epke_sk, eapke_sk, epoch) @ #d
+            ==> #x < #d ) )"
 
 // SOURCE MODEL
 // Sending
