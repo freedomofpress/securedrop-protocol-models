@@ -128,13 +128,10 @@ lemma Easy_SourceAPKEKeySecrecy[reuse]:
     ==> (Ex #x. Reveal_Source_APKE(pk(apke_sk)) @ #x & #x < #t2)"
 
 // Key Epochs
-//
 // The epoch clock itself is modeled in parts/epochs.spthy.
-//
-// TODO: lemmas
 
 // Test the initial and next transitions.
-lemma Epoch_Executability:
+lemma Executability_EpochTransitions:
   exists-trace
   "Ex e1 e2 #t1 #t2 #t3.
     EpochInit(e1) @ #t1
@@ -535,14 +532,18 @@ restriction OnlyOnce:
 
 lemma Executability:
 exists-trace
-  "Ex #t1 #t2 #t3 #t4 s_fetch_pk s_apke_pk j_apke_pk nr e srs m1 sid j_eapke_pk j_fetching_pk m2 sss jrs jid s_fetching_pk jss.
+  "Ex #t1 #t2 #t3 #t4 #t5 #t6 s_fetch_pk s_apke_pk j_apke_pk nr epoch srs m1 sid j_epke_sk j_eapke_sk j_fetching_pk m2 sss jrs jid s_fetching_pk jss.
         Source_Received(s_apke_pk, s_fetch_pk, j_apke_pk, nr, m1) @ #t1
       & SourceSession(srs) @ #t1
-      & SourceSubmission(sid, s_fetch_pk, s_apke_pk, j_eapke_pk, j_fetching_pk, nr, e, m2) @ #t2
+      & SourceSubmission(sid, s_fetch_pk, s_apke_pk, pk(j_eapke_sk), j_fetching_pk, nr, epoch, m2) @ #t2
       & SourceSession(sss) @ #t2
-      & JournalistQuery(jrs) @ #t3
-      & JournalistSubmission(jid, j_apke_pk, j_eapke_pk, nr, s_apke_pk, s_fetching_pk, m1) @ #t4
-      & JournalistSession(jss) @ #t4
+      & EpochEnded(epoch) @ #t3
+        & #t2 < #t3  // source submits *within* `epoch`
+        & #t3 < #t4  // journalist fetches and decrypts *after* `epoch`
+      & JournalistQuery(jrs) @ #t4
+      & JournalistSubmission(jid, j_apke_pk, pk(j_eapke_sk), nr, s_apke_pk, s_fetching_pk, m1) @ #t5
+      & JournalistSession(jss) @ #t5
+      & JournalistEpochKeysDeleted(j_epke_sk, j_eapke_sk, epoch) @ #t6
       & (All s #x. JournalistSession(s) @ #x ==> (s = jrs) | (s = jss))
       & (All s #x. SourceSession(s) @ #x ==> (s = srs) | (s = sss))
       & (not Ex #x. AdversaryActivity() @ #x)"
