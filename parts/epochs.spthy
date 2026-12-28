@@ -1,33 +1,41 @@
 // Key Epochs
 //
-// A newsroom `NR`'s current key epoch is represented by the EpochState(epoch,
-// $NR) fact, where `epoch` is an opaque value assumed to be public (i.e., sent
-// on the network).  Epoch-dependent rules consume EpochState(epoch, $NR) and
-// emit an identical EpochState(epoch, $NR).  Epoch-transition rules consume
-// EpochState(~prev, $NR) and emit a fresh EpochState(~next, $NR).  This
-// approach lets us treat the epoch's identifier as an opaque value and reason
-// only about the current EpochState(epoch, $NR) fact and the time-point when it
-// was emitted, rather than accumulating facts about individual epochs'
-// identifiers, whether they have ended, etc.
+// The global key epoch is represented by the EpochState(epoch) fact, where
+// `epoch` is an opaque public value.  Epoch-dependent rules consume
+// EpochState(epoch) and emit an identical EpochState(epoch).  Epoch-transition
+// rules consume EpochState(~prev) and emit a fresh EpochState(~next).
+//
+// This approach lets us treat the epoch's identifier as an opaque value and
+// reason only about the current EpochState(epoch) fact and the time-point when
+// it was emitted, rather than accumulating facts about individual epochs'
+// identifiers, whether they have ended, etc.  However, if it turns out to be
+// too proof-inefficient, we can optimize by:
+//
+// 1. having {First,Next}_Epoch also emit a persistent !Epoch(epoch) fact; and
+//
+// 2. using a restriction like:
+//
+//      EpochCurrent(epoch) @ #i
+//    & EpochEnd(epoch) @ #j
+//  ==> #i < #j
 
 restriction SingleEpochInit:
-  "All nr e1 e2 #t1 #t2.
-    EpochInit(nr, e1) @ #t1
-  & EpochInit(nr, e2) @ #t2
+  "All e1 e2 #t1 #t2.
+    EpochInit(e1) @ #t1
+  & EpochInit(e2) @ #t2
 ==> #t1 = #t2"  // implies e1 = e2
 
 rule First_Epoch:
-  [ !SecureDropInstance($NR)
-  , Fr(~first) ]
-  --[ EpochInit($NR, ~first)
-    , EpochStart($NR, ~first) ]->
+  [ Fr(~first) ]
+  --[ EpochInit(~first)
+    , EpochStart(~first) ]->
   [ Out(~first)
-  , EpochState(~first, $NR) ]
+  , EpochState(~first) ]
 
 rule Next_Epoch:
-  [ EpochState(~prev, $NR)
+  [ EpochState(~prev)
   , Fr(~next) ]
-  --[ EpochEnd($NR, ~prev)
-    , EpochStart($NR, ~next) ]->
+  --[ EpochEnd(~prev)
+    , EpochStart(~next) ]->
   [ Out(~next)
-  , EpochState(~next, $NR) ]
+  , EpochState(~next) ]

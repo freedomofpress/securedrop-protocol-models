@@ -133,12 +133,12 @@ lemma Easy_SourceAPKEKeySecrecy[reuse]:
 
 lemma Epoch_Executability:
   exists-trace
-  "Ex nr e1 e2 #t1 #t2 #t3.
-    EpochInit(nr, e1) @ #t1
-  & EpochEnd(nr, e1) @ #t2
-  & EpochStart(nr, e2) @ #t2
+  "Ex e1 e2 #t1 #t2 #t3.
+    EpochInit(e1) @ #t1
+  & EpochEnd(e1) @ #t2
+  & EpochStart(e2) @ #t2
   & #t1 < #t2
-  & EpochEnd(nr, e2) @ #t3
+  & EpochEnd(e2) @ #t3
   & #t2 < #t3"
 
 // Journalist Enrollment
