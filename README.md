@@ -7,6 +7,21 @@ The GUI can be started on your local machine with the command `make interactive`
 
 [SecureDrop Protocol]: https://github.com/freedomofpress/securedrop-protocol
 
+## Limitations
+
+The model lacks the following features of the protocol as currently [specified][specification]:
+
+[specification]: https://github.com/freedomofpress/securedrop-protocol/blob/main/docs/protocol.md
+
+- Endorsement of an instance by FPF
+- Messaging between a source and a roster of multiple journalists
+  - Roster availability and entry status
+- For epoch-based keys:
+  - Pre-provisioning of future key bundles
+  - Fixed-duration key retention
+  - Clock-skew tolerance
+- Rotation of long-term keys (journalists', newsrooms', FPF's)
+- Fuzzy expiration of messages
 
 ## Setup
 
