@@ -89,7 +89,7 @@ elif argv[1] == 'Secrecy_SourceSubmission':
     '!LongTerm',
     '!Public',
     '!KU( sign(<\'nr-sig\'',
-    '!KU( sign(<\'j-sig-eph\'',
+    '!KU( sign(<\'j-sig-stk\'',
     '!KU( sign(<\'j-sig-ltk\'',
     '!Submission',
     '!KU( ~msg',
