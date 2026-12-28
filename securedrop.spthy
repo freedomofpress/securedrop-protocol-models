@@ -241,6 +241,7 @@ rule Reveal_Journalist_EPKE[color=#ff6961]:
   in
   [ !Journalist_Epoch_Key($J, ~j_epke_sk, ~j_eapke_sk, epoch) ]
   --[ Reveal_Journalist_EPKE(j_epke_pk)
+    , JournalistEpochKeysAccessed(~j_epke_sk, ~j_eapke_sk, epoch)
     , AdversaryActivity() ]->
   [ Out(~j_epke_sk) ]
 
@@ -249,6 +250,7 @@ rule Reveal_Journalist_EAPKE[color=#ff6961]:
   in
   [ !Journalist_Epoch_Key($J, ~j_epke_sk, ~j_eapke_sk, epoch) ]
   --[ Reveal_Journalist_EAPKE(j_apke_pk)
+    , JournalistEpochKeysAccessed(~j_epke_sk, ~j_eapke_sk, epoch)
     , AdversaryActivity() ]->
   [ Out(~j_eapke_sk) ]
 
@@ -392,11 +394,30 @@ rule Journalist_Recv[color=#0a0aff,no_derivcheck]:
     , Journalist_Received(j_eapke_pk, 'g'^~j_fetching_sk, $NR, s_fetching_pk, s_apke_pk, m)
     , ClientSession(~sess)
     , JournalistSession(~sess)
+    , JournalistEpochKeysAccessed(~j_epke_sk, ~j_eapke_sk, epoch)
     , PrePQAttack()
     ]->
   [ Journalist_Recv($J, j_eapke_pk, s_fetching_pk, s_pke_pk, s_apke_pk) ]
 
-// TODO: key deletion/expiration, via persistent fact plus restriction
+// A journalist can delete their keys for a given epoch at any time...
+rule Journalist_Delete_Epoch_Keys[color=#0a0aff]:
+  [ !Journalist_Epoch_Key($J, ~j_epke_sk, ~j_eapke_sk, epoch) ]
+  --[ JournalistEpochKeysDeleted(~j_epke_sk, ~j_eapke_sk, epoch) ]->
+  [ ]
+
+// ...*after* that epoch has ended.
+restriction EpochKeysMinimumLifetime:
+    "All epoch epke_sk eapke_sk #t1.
+        JournalistEpochKeysDeleted(epke_sk, eapke_sk, epoch) @ #t1
+      ==> ( Ex #t0. EpochEnded(epoch) @ #t0
+          & #t0 < #t1 )"
+
+// By definition, they can't use those keys once they've been deleted.
+restriction EpochKeysAvailable:
+    "All epoch epke_sk eapke_sk #t1 #t2.
+      JournalistEpochKeysAccessed(epke_sk, eapke_sk, epoch) @ #t1
+    & JournalistEpochKeysDeleted(epke_sk, eapke_sk, epoch) @ #t2
+  ==> #t1 < #t2"
 
 // Sending
 rule Journalist_Send[color=#0a0aff]:
