@@ -217,37 +217,37 @@ lemma Easy_JournalistAPKEKeySecrecy[reuse]:
 rule Journalist_Register_Epoch_Key[color=#ffee00]:
   let j_epke_pk = pk(~j_epke_sk)
       j_eapke_pk = pk(~j_eapke_sk)
-      sig_j_stk = sign(<'j-sig-stk', j_epke_pk, j_eapke_pk, epoch>, ~j_sig_sk)
+      sig_j_stk = sign(<'j-sig-stk', j_epke_pk, j_eapke_pk, ~epoch>, ~j_sig_sk)
   in
   [ !LongTerm_Journalist_SIG_Key($NR, $J, ~j_sig_sk)
-  , !Epoch(epoch)
+  , !Epoch(~epoch)
   , Fr(~j_epke_sk)
   , Fr(~j_eapke_sk) ]
   --[ Honest(j_epke_pk)
     , Honest(j_eapke_pk)
-    , CurrentEpoch(epoch)
-    , IsJournalistEPKEKey(~j_epke_sk, epoch)
-    , IsJournalistEAPKEKey(~j_eapke_sk, epoch)
+    , CurrentEpoch(~epoch)
+    , IsJournalistEPKEKey(~j_epke_sk, ~epoch)
+    , IsJournalistEAPKEKey(~j_eapke_sk, ~epoch)
     , PrePQAttack() ]->
-  [ Out(<j_epke_pk, j_eapke_pk, epoch, sig_j_stk>)
-  , !Journalist_Epoch_Key($J, ~j_epke_sk, ~j_eapke_sk, epoch)
+  [ Out(<j_epke_pk, j_eapke_pk, ~epoch, sig_j_stk>)
+  , !Journalist_Epoch_Key($J, ~j_epke_sk, ~j_eapke_sk, ~epoch)
   , !NonPQSecKey(~j_epke_sk) ]
 
 rule Reveal_Journalist_EPKE[color=#ff6961]:
   let j_epke_pk = pk(~j_epke_sk)
   in
-  [ !Journalist_Epoch_Key($J, ~j_epke_sk, ~j_eapke_sk, epoch) ]
+  [ !Journalist_Epoch_Key($J, ~j_epke_sk, ~j_eapke_sk, ~epoch) ]
   --[ Reveal_Journalist_EPKE(j_epke_pk)
-    , JournalistEpochKeysAccessed(~j_epke_sk, ~j_eapke_sk, epoch)
+    , JournalistEpochKeysAccessed(~j_epke_sk, ~j_eapke_sk, ~epoch)
     , AdversaryActivity() ]->
   [ Out(~j_epke_sk) ]
 
 rule Reveal_Journalist_EAPKE[color=#ff6961]:
   let j_apke_pk = pk(~j_eapke_sk)
   in
-  [ !Journalist_Epoch_Key($J, ~j_epke_sk, ~j_eapke_sk, epoch) ]
+  [ !Journalist_Epoch_Key($J, ~j_epke_sk, ~j_eapke_sk, ~epoch) ]
   --[ Reveal_Journalist_EAPKE(j_apke_pk)
-    , JournalistEpochKeysAccessed(~j_epke_sk, ~j_eapke_sk, epoch)
+    , JournalistEpochKeysAccessed(~j_epke_sk, ~j_eapke_sk, ~epoch)
     , AdversaryActivity() ]->
   [ Out(~j_eapke_sk) ]
 
@@ -289,15 +289,15 @@ rule Source_Send[color=#58a820,no_derivcheck]:
   [ !LongTerm_Source_Key(s_fetching_sk, s_pke_sk, s_apke_sk)
   , !Public_Newsroom_Key($NR, nr_pk)
   , In(<j_sig_pk, j_fetching_pk, j_apke_pk, j_epke_pk, j_eapke_pk, sig_j_sig_pk, sig_j_ltk, sig_j_stk>)
-  , !Epoch(epoch)
+  , !Epoch(~epoch)
   , Fr(~sess), Fr(~x), Fr(~msg), Fr(~id) ]
-  --[ CurrentEpoch(epoch)
+  --[ CurrentEpoch(~epoch)
       // check signatures of journalist's long-term signature and short-term encryption keys
     , Eq(verify(sig_j_sig_pk, <'nr-sig', j_sig_pk>, nr_pk), true)
     , Eq(verify(sig_j_ltk, <'j-sig-ltk', j_fetching_pk, j_apke_pk>, j_sig_pk), true)
-    , Eq(verify(sig_j_stk, <'j-sig-stk', j_epke_pk, j_eapke_pk, epoch>, j_sig_pk), true)
+    , Eq(verify(sig_j_stk, <'j-sig-stk', j_epke_pk, j_eapke_pk, ~epoch>, j_sig_pk), true)
       // Actions for Lemmas
-    , SourceSubmission(~id, s_fetching_pk, s_apke_pk, j_eapke_pk, j_fetching_pk, $NR, epoch, ~msg)
+    , SourceSubmission(~id, s_fetching_pk, s_apke_pk, j_eapke_pk, j_fetching_pk, $NR, ~epoch, ~msg)
     , SubmissionSource(cts)
     , ServerSource(<ct1, ct2>)
     , ClientSession(~sess)
@@ -394,7 +394,7 @@ rule Journalist_Recv[color=#0a0aff,no_derivcheck]:
   [ JournalistResponded($J, $NR, ~sess)
   , !LongTerm_Journalist_SIG_Key($NR, $J, ~j_sig_sk)
   , !LongTerm_Journalist_FETCHING_Key($J, ~j_fetching_sk)
-  , !Journalist_Epoch_Key($J, ~j_epke_sk, ~j_eapke_sk, epoch)
+  , !Journalist_Epoch_Key($J, ~j_epke_sk, ~j_eapke_sk, ~epoch)
   , Client_In(~sess, $NR, <ct1, ct2>)
   , !APKE_MessageSpace(pt1), !PKE_MessageSpace(pt2) ]
   --[ APKE_Dec(ct1, s_apke_pk, ~j_eapke_sk, $NR, 'g'^~j_fetching_sk, pt1)
@@ -403,15 +403,15 @@ rule Journalist_Recv[color=#0a0aff,no_derivcheck]:
     , Journalist_Received(j_eapke_pk, 'g'^~j_fetching_sk, $NR, s_fetching_pk, s_apke_pk, m)
     , ClientSession(~sess)
     , JournalistSession(~sess)
-    , JournalistEpochKeysAccessed(~j_epke_sk, ~j_eapke_sk, epoch)
+    , JournalistEpochKeysAccessed(~j_epke_sk, ~j_eapke_sk, ~epoch)
     , PrePQAttack()
     ]->
   [ Journalist_Recv($J, j_eapke_pk, s_fetching_pk, s_pke_pk, s_apke_pk) ]
 
 // A journalist can delete their keys for a given epoch at any time...
 rule Journalist_Delete_Epoch_Keys[color=#0a0aff]:
-  [ !Journalist_Epoch_Key($J, ~j_epke_sk, ~j_eapke_sk, epoch) ]
-  --[ JournalistEpochKeysDeleted(~j_epke_sk, ~j_eapke_sk, epoch) ]->
+  [ !Journalist_Epoch_Key($J, ~j_epke_sk, ~j_eapke_sk, ~epoch) ]
+  --[ JournalistEpochKeysDeleted(~j_epke_sk, ~j_eapke_sk, ~epoch) ]->
   [ ]
 
 // ...*after* that epoch has ended.
