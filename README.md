@@ -1,6 +1,6 @@
 # A Formal Analysis of the SecureDrop Protocol
 
-This repository contains the Tamarin models for the [SecureDrop Protocol], based on [prior work by Luca Maier](https://github.com/lumaier/securedrop-formalanalysis).  For background on this project, see the [`freedomofpress/securedrop-protocol`][SecureDrop Protocol] repository.
+This repository contains the Tamarin models for the [SecureDrop Protocol], based on [prior work by Luca Maier](https://github.com/lumaier/securedrop-formalanalysis). For background on this project, see the [`freedomofpress/securedrop-protocol`][SecureDrop Protocol] repository.
 
 The proofs have been constructed using the Tamarin prover, version 1.12, and Maude version 3.5.
 The GUI can be started on your local machine with the command `make interactive` if Tamarin is installed.
@@ -40,12 +40,12 @@ docker run --rm --volume "$PWD:/workspace" tamarin --version
 
 ## Repository Structure
 
-| File | Description |
-|------|-------------|
-| `parts/` | Models for cryptographic primitives, the secure channel, and the epoch clock. |
-| `proof/*` | Proofs for each lemma that has a prefix matching the respective file name.
-| `oracle.py` | Custom heuristics for proof search.  You may need to make this executable with `chmod +x oracle.py`. |
-| `securedrop.spthy` | Protocol model file. |
+| File               | Description                                                                                         |
+| ------------------ | --------------------------------------------------------------------------------------------------- |
+| `parts/`           | Models for cryptographic primitives, the secure channel, and the epoch clock.                       |
+| `proof/*`          | Proofs for each lemma that has a prefix matching the respective file name.                          |
+| `oracle.py`        | Custom heuristics for proof search. You may need to make this executable with `chmod +x oracle.py`. |
+| `securedrop.spthy` | Protocol model file.                                                                                |
 
 ## Proof Construction and Verification
 
@@ -66,18 +66,18 @@ Time format is `HH:MM:SS`.
 Note that a large swap file is required as Tamarin can be quite inefficient in its use of virtual memory.
 Tamarin traverses proofs using depth-first search and thus typically only needs access to the current proof path, but will store also all previous proofs and paths of lemmas already constructed.
 
-| Machine | File | User | System | Elapsed | Max Resident Set Size |
-| ------- | ---- | ---- | ------ | ------- | --------------------- |
-| A | `proof/Agreement_.spthy` | 04:30:08 | 01:13:10 | 01:38:39 | 102.6 GB |
-| A | `proof/Auto_.spthy` | 12:18:53 | 03:25:39 | 05:17:23 | 165.8 GB |
-| A | `proof/Easy_.spthy` | 08:25:13 | 02:10:56 | 03:12:20 | 126.5  GB |
-| A | `proof/Executability.spthy` | 05:01:33 | 01:20:19 | 01:59:56 | 107.4 GB |
-| A | `proof/Secrecy_.spthy` | 04:44:56 | 01:18:35 | 01:44:26 | 112.1 GB |
-| B | `proof/Agreement_.spthy` | 01:49:00 | 00:28:34 | 01:06:07 | 30 GB |
-| B | `proof/Auto_.spthy` | 05:08:43 | 02:42:43 | 07:22:20 | 30 GB |
-| B | `proof/Easy_.spthy` | 03:37:03 | 01:46:27 | 04:39:35 | 30 GB |
-| B | `proof/Executability.spthy` | 01:55:26 | 00:37:20 | 01:27:26 | 30 GB |
-| B | `proof/Secrecy_.spthy` | 01:49:26 | 00:28:22 | 01:06:19 | 30 GB |
+| Machine | File                        | User     | System   | Elapsed  | Max Resident Set Size |
+| ------- | --------------------------- | -------- | -------- | -------- | --------------------- |
+| A       | `proof/Agreement_.spthy`    | 04:30:08 | 01:13:10 | 01:38:39 | 102.6 GB              |
+| A       | `proof/Auto_.spthy`         | 12:18:53 | 03:25:39 | 05:17:23 | 165.8 GB              |
+| A       | `proof/Easy_.spthy`         | 08:25:13 | 02:10:56 | 03:12:20 | 126.5 GB              |
+| A       | `proof/Executability.spthy` | 05:01:33 | 01:20:19 | 01:59:56 | 107.4 GB              |
+| A       | `proof/Secrecy_.spthy`      | 04:44:56 | 01:18:35 | 01:44:26 | 112.1 GB              |
+| B       | `proof/Agreement_.spthy`    | 01:49:00 | 00:28:34 | 01:06:07 | 30 GB                 |
+| B       | `proof/Auto_.spthy`         | 05:08:43 | 02:42:43 | 07:22:20 | 30 GB                 |
+| B       | `proof/Easy_.spthy`         | 03:37:03 | 01:46:27 | 04:39:35 | 30 GB                 |
+| B       | `proof/Executability.spthy` | 01:55:26 | 00:37:20 | 01:27:26 | 30 GB                 |
+| B       | `proof/Secrecy_.spthy`      | 01:49:26 | 00:28:22 | 01:06:19 | 30 GB                 |
 
 ### Running on HPC
 
