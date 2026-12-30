@@ -1,27 +1,63 @@
 # A Formal Analysis of the SecureDrop Protocol
 
-This repository contains the Tamarin models for the [SecureDrop Protocol], based on [prior work by Luca Maier](https://github.com/lumaier/securedrop-formalanalysis). For background on this project, see the [`freedomofpress/securedrop-protocol`][SecureDrop Protocol] repository.
+This repository contains the Tamarin models for the [SecureDrop Protocol][securedrop-protocol], based on [prior work by Luca Maier][lumaier]. For background on this project, see the [`freedomofpress/securedrop-protocol`][securedrop-protocol] repository.
 
 The proofs have been constructed using the Tamarin prover, version 1.12, and Maude version 3.5.
 The GUI can be started on your local machine with the command `make interactive` if Tamarin is installed.
 
-[SecureDrop Protocol]: https://github.com/freedomofpress/securedrop-protocol
+## Model scope
 
-## Limitations
+The [specification] is the authoritative description of the SecureDrop
+Protocol's design, behavior, and intended security properties. This model
+attempts to follow the specification as closely as possible, with the following
+exceptions and limitations.
 
-The model lacks the following features of the protocol as currently [specified][specification]:
+### Modeling assumptions and decisions
 
-[specification]: https://github.com/freedomofpress/securedrop-protocol/blob/main/docs/protocol.md
+- **We model only a "harvest now, decrypt later"–style quantum adversary.**
+  Specifically, `PrePQAttack` forces all honest activity before `PQAttack`, so
+  post-quantum authentication is out of scope.
 
-- Endorsement of an instance by FPF
-- Messaging between a source and a roster of multiple journalists
-  - Roster availability and entry status
-- For epoch-based keys:
-  - Pre-provisioning of future key bundles
-  - Fixed-duration key retention
-  - Clock-skew tolerance
-- Rotation of long-term keys (journalists', newsrooms', FPF's)
-- Fuzzy expiration of messages
+- **In several places, we overapproximate a malicious server.** For example,
+  clients write messages directly to the server, and they broadcast their public
+  keys on the (Dolev–Yao) network rather than relaying them through the server.
+
+- **Otherwise, client/server communications are assumed to take place over the
+  confidential and authenticated channel** provided by a Tor onion service.
+
+- **SD-APKE and SD-PKE are idealized under restrictions.** In particular, an
+  SD-APKE key is one key, not a tuple of its DH-AKEM and ML-KEM component keys.
+
+- **We do not model the generation of decoy challenges up to the server's
+  configured `MAX_MESSAGES`** or the server's rejection of new messages submitted
+  near and at that limit.
+
+- **We do not model wire formats** or parsing/verification beyond what's
+  provided by equational theories for signatures and encryption.
+
+### Known limitations
+
+See the [`formal analysis`][formal-analysis] tag in the main SecureDrop Protocol
+repository for planned changes and fixes. Beyond these tasks, we will revisit
+the following limitations as needed:
+
+- We model only single-trace properties, excluding privacy-related
+  hyperproperties such as unlinkability.
+
+- We model messages as addressed only from a given sender to a given (single)
+  recipient.
+
+- Key epochs are identified by opaque values. Without arithmetic over them, we do not model:
+  - journalists' provisioning of keys for future epochs;
+  - clients' tolerance for clock skew; or
+  - the duration of retention of either messages (by the server) or the keys
+    needed to decrypt them (by journalists).
+
+- We do not model the lifecycle of FPF's endorsement of a SecureDrop instance
+  with its own signing key or the bindings this endorsement enables downstream.
+
+- We do not model revocation of journalists (by the newsroom) or of long-term
+  keys (by any party).
 
 ## Setup
 
@@ -38,7 +74,7 @@ docker build --tag tamarin hpc
 docker run --rm --volume "$PWD:/workspace" tamarin --version
 ```
 
-## Repository Structure
+## Repository structure
 
 | File               | Description                                                                                         |
 | ------------------ | --------------------------------------------------------------------------------------------------- |
@@ -47,14 +83,14 @@ docker run --rm --volume "$PWD:/workspace" tamarin --version
 | `oracle.py`        | Custom heuristics for proof search. You may need to make this executable with `chmod +x oracle.py`. |
 | `securedrop.spthy` | Protocol model file.                                                                                |
 
-## Proof Construction and Verification
+## Proof construction and verification
 
 To construct proofs, run `make proof/PREFIX.spthy`.
 The file will contain proofs for all lemmas that have a prefix `PREFIX`.
 You can verify stored proofs, run `make proof/PREFIX.log`.
 This will verify the proof stored in `proof/PREFIX.spthy`, and store the Tamarin log in `proof/PREFIX.log`.
 
-### Computation Cost
+### Computation cost
 
 Constructing and verifying proofs is computationally quite expensive.
 We note approximate computation cost below, which were obtained by timing proof verification on two machines:
@@ -118,3 +154,8 @@ of `IMAGE` in the `srun` and `sbatch` commands above:
 apptainer build --fakeroot tamarin.sif hpc/tamarin.def
 export SIF=$PWD/tamarin.sif
 ```
+
+[formal-analysis]: https://github.com/freedomofpress/securedrop-protocol/issues?q=state%3Aopen+label%3A%22formal+analysis%22
+[lumaier]: https://github.com/lumaier/securedrop-formalanalysis
+[securedrop-protocol]: https://github.com/freedomofpress/securedrop-protocol
+[specification]: https://github.com/freedomofpress/securedrop-protocol/blob/main/docs/protocol.md
