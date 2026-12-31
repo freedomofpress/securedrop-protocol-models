@@ -68,7 +68,7 @@ elif argv[1] == 'Auto_FetchingSharedSecretSecrecyJournalistSubmission':
   match = matchAgainstList([
     re_illegal_submission,
     re.compile(r'∃.+Reveal'),
-    '!KU( \'g\'^(~r*~x*kdf(<\'fetch\', ~passphrase>)) ) @ #t5',
+    re.compile(r"!KU\( 'g'\^\(~r\*~x\*kdf\(<'fetch', ~passphrase, \$NR(\.\d+)?>\)\) \) @ #t5"),
     'splitEqs(4)',
   ], lines)
 elif argv[1] == 'Auto_FetchingChallengeSecrecy':

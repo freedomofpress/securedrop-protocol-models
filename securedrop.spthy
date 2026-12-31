@@ -47,14 +47,16 @@ lemma Easy_NewsroomKeySecrecy[reuse]:
         | (Ex #x. PQAttack() @ #x & #x < #t2)"
 
 rule Register_Source_Passphrase[color=#ffee00]:
-  let s_fetching_sk = kdf(<'fetch', ~passphrase>)
+  let s_fetching_sk = kdf(<'fetch', ~passphrase, $NR>)
       s_fetching_pk = 'g'^s_fetching_sk
-      s_pke_sk = kdf(<'pke', ~passphrase>)
+      s_pke_sk = kdf(<'pke', ~passphrase, $NR>)
       s_pke_pk = pk(s_pke_sk)
-      s_apke_sk = kdf(<'apke', ~passphrase>)
+      s_apke_sk = kdf(<'apke', ~passphrase, $NR>)
       s_apke_pk = pk(s_apke_sk)
   in
-  [ Fr(~passphrase) ]
+  [ Fr(~passphrase)
+  , !Public_Newsroom_Key($NR, nr_pk)
+  ]
   --[ Honest(s_fetching_pk)
     , Honest(s_pke_pk)
     , Honest(s_apke_pk)
@@ -65,17 +67,17 @@ rule Register_Source_Passphrase[color=#ffee00]:
     , Source(s_apke_pk)
     , SourceFetchPk(s_fetching_pk)
     , PrePQAttack() ]->
-  [ !LongTerm_Source_Key(s_fetching_sk, s_pke_sk, s_apke_sk)
+  [ !LongTerm_Source_Key($NR, s_fetching_sk, s_pke_sk, s_apke_sk)
   , !Passphrase(s_apke_pk, ~passphrase)
   , !NonPQSecKey(s_fetching_sk)
   , Out(<s_fetching_pk, s_pke_pk, s_apke_pk>) ]
 
 rule Reveal_Source_Passphrase[color=#ff6961]:
-  let s_fetching_sk = kdf(<'fetch', ~passphrase>)
+  let s_fetching_sk = kdf(<'fetch', ~passphrase, $NR>)
     s_fetching_pk = 'g'^s_fetching_sk
-    s_pke_sk = kdf(<'pke', ~passphrase>)
+    s_pke_sk = kdf(<'pke', ~passphrase, $NR>)
     s_pke_pk = pk(s_pke_sk)
-    s_apke_sk = kdf(<'apke', ~passphrase>)
+    s_apke_sk = kdf(<'apke', ~passphrase, $NR>)
     s_apke_pk = pk(s_apke_sk)
   in
   [ !Passphrase(s_apke_pk, ~passphrase) ]
@@ -87,7 +89,7 @@ rule Reveal_Source_Passphrase[color=#ff6961]:
   [ Out(~passphrase) ]
 
 rule Reveal_Source_Fetching[color=#ff6961]:
-  [ !LongTerm_Source_Key(s_fetching_sk, s_pke_sk, s_apke_sk) ]
+  [ !LongTerm_Source_Key($NR, s_fetching_sk, s_pke_sk, s_apke_sk) ]
   --[ Reveal_Source_Fetching('g'^s_fetching_sk)
     , AdversaryActivity() ]->
   [ Out(s_fetching_sk) ]
@@ -95,7 +97,7 @@ rule Reveal_Source_Fetching[color=#ff6961]:
 rule Reveal_Source_PKE[color=#ff6961]:
   let s_pke_pk = pk(s_pke_sk)
   in
-  [ !LongTerm_Source_Key(s_fetching_sk, s_pke_sk, s_apke_sk) ]
+  [ !LongTerm_Source_Key($NR, s_fetching_sk, s_pke_sk, s_apke_sk) ]
   --[ Reveal_Source_PKE(s_pke_pk)
     , AdversaryActivity() ]->
   [ Out(s_pke_sk) ]
@@ -103,7 +105,7 @@ rule Reveal_Source_PKE[color=#ff6961]:
 rule Reveal_Source_APKE[color=#ff6961]:
   let s_apke_pk = pk(s_apke_sk)
   in
-  [ !LongTerm_Source_Key(s_fetching_sk, s_pke_sk, s_apke_sk) ]
+  [ !LongTerm_Source_Key($NR, s_fetching_sk, s_pke_sk, s_apke_sk) ]
   --[ Reveal_Source_APKE(s_apke_pk)
     , AdversaryActivity() ]->
   [ Out(s_apke_sk) ]
@@ -282,7 +284,7 @@ rule Source_Send[color=#58a820,no_derivcheck]:
       ct4 = 'g'^~x
       cts = <ct1, ct2, ct3, ct4>
   in
-  [ !LongTerm_Source_Key(s_fetching_sk, s_pke_sk, s_apke_sk)
+  [ !LongTerm_Source_Key($NR, s_fetching_sk, s_pke_sk, s_apke_sk)
   , !Public_Newsroom_Key($NR, nr_pk)
   , In(<j_sig_pk, j_fetching_pk, j_apke_pk, j_epke_pk, j_eapke_pk, sig_j_sig_pk, sig_j_ltk, sig_j_stk>)
   , !Epoch(~epoch)
@@ -310,7 +312,7 @@ rule Source_Send[color=#58a820,no_derivcheck]:
 
 // Receiving
 rule Source_Query[color=#58a820]:
-  [ !LongTerm_Source_Key(s_fetching_sk, s_pke_sk, s_apke_sk)
+  [ !LongTerm_Source_Key($NR, s_fetching_sk, s_pke_sk, s_apke_sk)
   , !Public_Newsroom_Key($NR, nr_pk)
   , Fr(~sess) ]
   --[ ClientSource('request')
@@ -340,7 +342,7 @@ rule Source_Recv[color=#58a820]:
   , Client_In(~sess, $NR, <ct1, ct2>)
   , In(<j_sig_pk, j_fetching_pk, j_apke_pk, sig_j_sig_pk, sig_j_ltk>)
   , !APKE_MessageSpace(pt1), !PKE_MessageSpace(pt2)
-  , !LongTerm_Source_Key(s_fetching_sk, s_pke_sk, s_apke_sk)
+  , !LongTerm_Source_Key($NR, s_fetching_sk, s_pke_sk, s_apke_sk)
   , !Public_Newsroom_Key($NR, nr_pk) ]
   --[ APKE_Dec(ct1, j_apke_pk, s_apke_sk, $NR, 'g'^s_fetching_sk, pt1)
     , PKE_Dec(ct2, s_pke_sk, pt2)
