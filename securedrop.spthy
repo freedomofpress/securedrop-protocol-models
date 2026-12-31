@@ -68,7 +68,6 @@ rule Register_Source_Passphrase[color=#ffee00]:
   [ !LongTerm_Source_Key(s_fetching_sk, s_pke_sk, s_apke_sk)
   , !Passphrase(s_apke_pk, ~passphrase)
   , !NonPQSecKey(s_fetching_sk)
-  , !NonPQSecKey(s_pke_sk)
   , Out(<s_fetching_pk, s_pke_pk, s_apke_pk>) ]
 
 rule Reveal_Source_Passphrase[color=#ff6961]:
@@ -120,8 +119,7 @@ lemma Easy_SourceFetchingKeySecrecy[reuse]:
 
 lemma Easy_SourcePKEKeySecrecy[reuse]:
   "All pke_pk #t1 #t2. IsSourcePKEKey(pke_pk) @ #t1 & !KU(pke_pk) @ #t2
-    ==>   (Ex #x. Reveal_Source_PKE(pk(pke_pk)) @ #x & #x < #t2)
-        | (Ex #x. PQAttack() @ #x & #x < #t2)"
+    ==> (Ex #x. Reveal_Source_PKE(pk(pke_pk)) @ #x & #x < #t2)"
 
 lemma Easy_SourceAPKEKeySecrecy[reuse]:
   "All apke_sk #t1 #t2. IsSourceAPKEKey(apke_sk) @ #t1 & !KU(apke_sk) @ #t2
@@ -230,8 +228,7 @@ rule Journalist_Register_Epoch_Key[color=#ffee00]:
     , IsJournalistEAPKEKey(~j_eapke_sk, ~epoch)
     , PrePQAttack() ]->
   [ Out(<j_epke_pk, j_eapke_pk, ~epoch, sig_j_stk>)
-  , !Journalist_Epoch_Key($J, ~j_epke_sk, ~j_eapke_sk, ~epoch)
-  , !NonPQSecKey(~j_epke_sk) ]
+  , !Journalist_Epoch_Key($J, ~j_epke_sk, ~j_eapke_sk, ~epoch) ]
 
 rule Reveal_Journalist_EPKE[color=#ff6961]:
   let j_epke_pk = pk(~j_epke_sk)
@@ -252,15 +249,14 @@ rule Reveal_Journalist_EAPKE[color=#ff6961]:
   [ Out(~j_eapke_sk) ]
 
 // For all journalists' short-term PKE keys across all epochs, if the attacker
-// knows some key at time t2, either it was revealed at some time x prior to t2
-// *and* before potentially being deleted; or there was a PQ attack prior to t2.
+// knows some key at time t2, it was revealed at some time x prior to t2 *and*
+// before potentially being deleted.
 lemma Easy_JournalistEPKEKeySecrecy[reuse]:
   "All epke_sk epoch #t1 #t2. IsJournalistEPKEKey(epke_sk, epoch) @ #t1 & !KU(epke_sk) @ #t2
-    ==>   ( Ex #x. Reveal_Journalist_EPKE(pk(epke_sk)) @ #x & #x < #t2
-          & ( All eapke_sk #d.
-              JournalistEpochKeysDeleted(epke_sk, eapke_sk, epoch) @ #d
-              ==> #x < #d ) )
-        | (Ex #x. PQAttack() @ #x & #x < #t2)"
+    ==> ( Ex #x. Reveal_Journalist_EPKE(pk(epke_sk)) @ #x & #x < #t2
+        & ( All eapke_sk #d.
+            JournalistEpochKeysDeleted(epke_sk, eapke_sk, epoch) @ #d
+            ==> #x < #d ) )"
 
 // For all journalists' short-term APKE keys across all epochs, if the attacker
 // knows some key at time t2, it was revealed at some time x prior to t2 *and*
@@ -479,6 +475,7 @@ rule ServerChallenge[color=#c24bb8,no_derivcheck]:
     , IsSubmission(~id, cts)
     , PrePQAttack() ]->
   [ Server_Out(~sess, $NR, <pk^~r, challenge>)
+  , !NonPQSecKey(~r)
   , Challenged($NR, ~sess, ~id, ct1, ct2) ]
 
 rule ServerChallengeSuccess[color=#c24bb8]:
