@@ -242,10 +242,10 @@ rule Reveal_Journalist_EPKE[color=#ff6961]:
   [ Out(~j_epke_sk) ]
 
 rule Reveal_Journalist_EAPKE[color=#ff6961]:
-  let j_apke_pk = pk(~j_eapke_sk)
+  let j_eapke_pk = pk(~j_eapke_sk)
   in
   [ !Journalist_Epoch_Key($J, ~j_epke_sk, ~j_eapke_sk, ~epoch) ]
-  --[ Reveal_Journalist_EAPKE(j_apke_pk)
+  --[ Reveal_Journalist_EAPKE(j_eapke_pk)
     , JournalistEpochKeysAccessed(~j_epke_sk, ~j_eapke_sk, ~epoch)
     , AdversaryActivity() ]->
   [ Out(~j_eapke_sk) ]
