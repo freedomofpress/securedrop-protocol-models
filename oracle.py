@@ -28,6 +28,10 @@ def matchAgainstList(priorityList, lines):
 re_keys = re.compile(r'^!?[\w_]+_Key\(')
 re_signed_keys = re.compile(r'!KU\( sign\(<\'[\w-]+\'')
 re_illegal_submission = re.compile(r'!Submission\(.+\'g\'(,|>)')
+# The product of exactly ~sk_J_fetch, ~r, and ~x, in whatever order Tamarin
+# prints the factors.
+re_fetching_shared_secret = re.compile(
+  r"!KU\( 'g'\^\((?=[^)]*~sk_J_fetch\b)(?=[^)]*~r\b)(?=[^)]*~x\b)~\w+\*~\w+\*~\w+\) \) @ #t4")
 re_impossible_sub_id = re.compile(r'!Submission\([^,]+,\s*~(?!id\b)')
 
 match = matchAgainstList([re_impossible_sub_id], lines)
@@ -55,20 +59,20 @@ elif argv[1] == 'Auto_FetchingSharedSecretSecrecySourceSubmission':
     re_illegal_submission,
     re.compile(r'∃.+Reveal'),
     '!KU( ~r',
-    '!KU( ~j',
+    '!KU( ~sk_J',
     '!KU( ~x',
-    '!KU( ~ltk',
+    '!KU( ~sk_NR_sig',
     re.compile(r'!Submission\(.+\) ▶. #t1'),
-    '!KU( sign(<\'j-sig-ltk\', j_fetch_pk, j_apke_pk>, ~',
+    '!KU( sign(<\'j-sig-ltk\', pk_J_apke, pk_J_fetch>, ~',
     '!KU( sign(<\'nr-sig\',',
-    '!KU( \'g\'^(~j_fetching_sk*~r*~x) ) @ #t4',
+    re_fetching_shared_secret,
     'splitEqs(4)',
   ], lines)
 elif argv[1] == 'Auto_FetchingSharedSecretSecrecyJournalistSubmission':
   match = matchAgainstList([
     re_illegal_submission,
     re.compile(r'∃.+Reveal'),
-    '!KU( \'g\'^(~r*~x*kdf(<\'fetch\', ~passphrase>)) ) @ #t5',
+    re.compile(r"!KU\( 'g'\^\(~r\*~x\*kdf\(<'sourcefetchkey', ~passphrase, \$NR(\.\d+)?>\)\) \) @ #t5"),
     'splitEqs(4)',
   ], lines)
 elif argv[1] == 'Auto_FetchingChallengeSecrecy':
@@ -119,7 +123,7 @@ elif argv[1] == 'Secrecy_SourceSubmission':
     '!KU( sign(<\'j-sig-stk\'',
     '!KU( sign(<\'j-sig-ltk\'',
     '!Submission',
-    '!KU( ~msg',
+    '!KU( ~m',
     '∀',
     re.compile(r'Client_Out\(.+~id \)'),
     '∃',
@@ -129,7 +133,7 @@ elif argv[1] == 'Secrecy_JournalistSubmission':
     '!Journalist_Enrolled',
     '!LongTerm_Journalist_APKE_Key',
     re_illegal_submission,
-    '!KU( ~msg )',
+    '!KU( ~m )',
     'Fetched( ~id ) @ #x',
     re.compile(r'Client_Out\(.+~id \)'),
     re.compile(r'!Submission\( \$Server'),

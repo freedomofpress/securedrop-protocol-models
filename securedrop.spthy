@@ -23,109 +23,115 @@ restriction PQAttacker:
 
 // Key Registration
 rule Register_Newsroom_Key[color=#ffee00]:
-  let public_key = pk(~ltk) in
-  [ Fr(~ltk) ]
+  let vk_NR_sig = pk(~sk_NR_sig) in
+  [ Fr(~sk_NR_sig) ]
   --[ PrePQAttack()
-    , OnlyOnce($NR)
-    , IsNewsroomKey($NR, ~ltk)
-    , Honest(public_key) ]->
+    , OnlyOnce(<'nr', $NR>)
+    , IsNewsroomKey($NR, ~sk_NR_sig)
+    , Honest(vk_NR_sig) ]->
   [ !SecureDropInstance($NR)
-  , !LongTerm_Newsroom_Key($NR, ~ltk)
-  , !Public_Newsroom_Key($NR, public_key)
-  , Out(public_key)
-  , !NonPQSecKey(~ltk) ]
+  , !LongTerm_Newsroom_Key($NR, ~sk_NR_sig)
+  , !Public_Newsroom_Key($NR, vk_NR_sig)
+  , Out(vk_NR_sig)
+  , !NonPQSecKey(~sk_NR_sig) ]
 
 rule Reveal_Newsroom_Key[color=#ff6961]:
-  [ !LongTerm_Newsroom_Key($NR, ~ltk) ]
+  [ !LongTerm_Newsroom_Key($NR, ~sk_NR_sig) ]
   --[ Reveal_Newsroom_Key($NR)
     , AdversaryActivity() ]->
-  [ Out(~ltk) ]
+  [ Out(~sk_NR_sig) ]
 
 lemma Easy_NewsroomKeySecrecy[reuse]:
-  "All nr k #t1 #t2. IsNewsroomKey(nr, k) @ #t1 & !KU(k) @ #t2
+  "All nr sk_NR_sig #t1 #t2. IsNewsroomKey(nr, sk_NR_sig) @ #t1 & !KU(sk_NR_sig) @ #t2
     ==>   (Ex #x. Reveal_Newsroom_Key(nr) @ #x & #x < #t2)
         | (Ex #x. PQAttack() @ #x & #x < #t2)"
 
+// The specification derives each source key as KDF(mk, label || NR), with
+// mk = BIP39.Entropy(passphrase).  Here the label comes first: a leading
+// constant lets Tamarin tell the three derivations apart as early as possible
+// during unification.  The specification's two SD-APKE labels
+// (`sourceAPKEkey-dh` and `sourceAPKEkey-mlkem`) are one label here, since an
+// SD-APKE key is modeled as one key.
 rule Register_Source_Passphrase[color=#ffee00]:
-  let s_fetching_sk = kdf(<'fetch', ~passphrase>)
-      s_fetching_pk = 'g'^s_fetching_sk
-      s_pke_sk = kdf(<'pke', ~passphrase>)
-      s_pke_pk = pk(s_pke_sk)
-      s_apke_sk = kdf(<'apke', ~passphrase>)
-      s_apke_pk = pk(s_apke_sk)
+  let sk_S_fetch = kdf(<'sourcefetchkey', ~passphrase, $NR>)
+      pk_S_fetch = 'g'^sk_S_fetch
+      sk_S_pke = kdf(<'sourcePKEkey', ~passphrase, $NR>)
+      pk_S_pke = pk(sk_S_pke)
+      sk_S_apke = kdf(<'sourceAPKEkey', ~passphrase, $NR>)
+      pk_S_apke = pk(sk_S_apke)
   in
-  [ Fr(~passphrase) ]
-  --[ Honest(s_fetching_pk)
-    , Honest(s_pke_pk)
-    , Honest(s_apke_pk)
+  [ Fr(~passphrase)
+  , !Public_Newsroom_Key($NR, vk_NR_sig)
+  ]
+  --[ Honest(pk_S_fetch)
+    , Honest(pk_S_pke)
+    , Honest(pk_S_apke)
     , IsSourcePassphrase(~passphrase)
-    , IsSourceFetchingKey(s_fetching_sk, s_fetching_pk)
-    , IsSourcePKEKey(s_pke_sk)
-    , IsSourceAPKEKey(s_apke_sk)
-    , Source(s_apke_pk)
-    , SourceFetchPk(s_fetching_pk)
+    , IsSourceFetchingKey(sk_S_fetch, pk_S_fetch)
+    , IsSourcePKEKey(sk_S_pke)
+    , IsSourceAPKEKey(sk_S_apke)
+    , Source(pk_S_apke)
+    , SourceFetchPk(pk_S_fetch)
     , PrePQAttack() ]->
-  [ !LongTerm_Source_Key(s_fetching_sk, s_pke_sk, s_apke_sk)
-  , !Passphrase(s_apke_pk, ~passphrase)
-  , !NonPQSecKey(s_fetching_sk)
-  , !NonPQSecKey(s_pke_sk)
-  , Out(<s_fetching_pk, s_pke_pk, s_apke_pk>) ]
+  [ !LongTerm_Source_Key($NR, sk_S_fetch, sk_S_pke, sk_S_apke)
+  , !Passphrase(pk_S_apke, ~passphrase)
+  , !NonPQSecKey(sk_S_fetch)
+  , Out(<pk_S_apke, pk_S_pke, pk_S_fetch>) ]
 
 rule Reveal_Source_Passphrase[color=#ff6961]:
-  let s_fetching_sk = kdf(<'fetch', ~passphrase>)
-    s_fetching_pk = 'g'^s_fetching_sk
-    s_pke_sk = kdf(<'pke', ~passphrase>)
-    s_pke_pk = pk(s_pke_sk)
-    s_apke_sk = kdf(<'apke', ~passphrase>)
-    s_apke_pk = pk(s_apke_sk)
+  let sk_S_fetch = kdf(<'sourcefetchkey', ~passphrase, $NR>)
+    pk_S_fetch = 'g'^sk_S_fetch
+    sk_S_pke = kdf(<'sourcePKEkey', ~passphrase, $NR>)
+    pk_S_pke = pk(sk_S_pke)
+    sk_S_apke = kdf(<'sourceAPKEkey', ~passphrase, $NR>)
+    pk_S_apke = pk(sk_S_apke)
   in
-  [ !Passphrase(s_apke_pk, ~passphrase) ]
-  --[ Reveal_Source_Passphrase(s_apke_pk, ~passphrase)
-    , Reveal_Source_Fetching(s_fetching_pk)
-    , Reveal_Source_PKE(s_pke_pk)
-    , Reveal_Source_APKE(s_apke_pk)
+  [ !Passphrase(pk_S_apke, ~passphrase) ]
+  --[ Reveal_Source_Passphrase(pk_S_apke, ~passphrase)
+    , Reveal_Source_Fetching(pk_S_fetch)
+    , Reveal_Source_PKE(pk_S_pke)
+    , Reveal_Source_APKE(pk_S_apke)
     , AdversaryActivity() ]->
   [ Out(~passphrase) ]
 
 rule Reveal_Source_Fetching[color=#ff6961]:
-  [ !LongTerm_Source_Key(s_fetching_sk, s_pke_sk, s_apke_sk) ]
-  --[ Reveal_Source_Fetching('g'^s_fetching_sk)
+  [ !LongTerm_Source_Key($NR, sk_S_fetch, sk_S_pke, sk_S_apke) ]
+  --[ Reveal_Source_Fetching('g'^sk_S_fetch)
     , AdversaryActivity() ]->
-  [ Out(s_fetching_sk) ]
+  [ Out(sk_S_fetch) ]
 
 rule Reveal_Source_PKE[color=#ff6961]:
-  let s_pke_pk = pk(s_pke_sk)
+  let pk_S_pke = pk(sk_S_pke)
   in
-  [ !LongTerm_Source_Key(s_fetching_sk, s_pke_sk, s_apke_sk) ]
-  --[ Reveal_Source_PKE(s_pke_pk)
+  [ !LongTerm_Source_Key($NR, sk_S_fetch, sk_S_pke, sk_S_apke) ]
+  --[ Reveal_Source_PKE(pk_S_pke)
     , AdversaryActivity() ]->
-  [ Out(s_pke_sk) ]
+  [ Out(sk_S_pke) ]
 
 rule Reveal_Source_APKE[color=#ff6961]:
-  let s_apke_pk = pk(s_apke_sk)
+  let pk_S_apke = pk(sk_S_apke)
   in
-  [ !LongTerm_Source_Key(s_fetching_sk, s_pke_sk, s_apke_sk) ]
-  --[ Reveal_Source_APKE(s_apke_pk)
+  [ !LongTerm_Source_Key($NR, sk_S_fetch, sk_S_pke, sk_S_apke) ]
+  --[ Reveal_Source_APKE(pk_S_apke)
     , AdversaryActivity() ]->
-  [ Out(s_apke_sk) ]
+  [ Out(sk_S_apke) ]
 
 lemma Easy_SourcePassphraseSecrecy[reuse]:
-  "All p #t1 #t2. IsSourcePassphrase(p) @ #t1 & !KU(p) @ #t2
-    ==> (Ex s #x. Reveal_Source_Passphrase(s, p) @ #x & #x < #t2)"
+  "All passphrase #t1 #t2. IsSourcePassphrase(passphrase) @ #t1 & !KU(passphrase) @ #t2
+    ==> (Ex pk_S_apke #x. Reveal_Source_Passphrase(pk_S_apke, passphrase) @ #x & #x < #t2)"
 
 lemma Easy_SourceFetchingKeySecrecy[reuse]:
-  "All sc pc #t1 #t2. IsSourceFetchingKey(sc, pc) @ #t1 & !KU(sc) @ #t2
-    ==>   (Ex #x. Reveal_Source_Fetching(pc) @ #x & #x < #t2)
+  "All sk_S_fetch pk_S_fetch #t1 #t2. IsSourceFetchingKey(sk_S_fetch, pk_S_fetch) @ #t1 & !KU(sk_S_fetch) @ #t2
+    ==>   (Ex #x. Reveal_Source_Fetching(pk_S_fetch) @ #x & #x < #t2)
         | (Ex #x. PQAttack() @ #x & #x < #t2)"
 
 lemma Easy_SourcePKEKeySecrecy[reuse]:
-  "All pke_pk #t1 #t2. IsSourcePKEKey(pke_pk) @ #t1 & !KU(pke_pk) @ #t2
-    ==>   (Ex #x. Reveal_Source_PKE(pk(pke_pk)) @ #x & #x < #t2)
-        | (Ex #x. PQAttack() @ #x & #x < #t2)"
+  "All sk_S_pke #t1 #t2. IsSourcePKEKey(sk_S_pke) @ #t1 & !KU(sk_S_pke) @ #t2
+    ==> (Ex #x. Reveal_Source_PKE(pk(sk_S_pke)) @ #x & #x < #t2)"
 
 lemma Easy_SourceAPKEKeySecrecy[reuse]:
-  "All apke_sk #t1 #t2. IsSourceAPKEKey(apke_sk) @ #t1 & !KU(apke_sk) @ #t2
-    ==> (Ex #x. Reveal_Source_APKE(pk(apke_sk)) @ #x & #x < #t2)"
+  "All sk_S_apke #t1 #t2. IsSourceAPKEKey(sk_S_apke) @ #t1 & !KU(sk_S_apke) @ #t2
+    ==> (Ex #x. Reveal_Source_APKE(pk(sk_S_apke)) @ #x & #x < #t2)"
 
 // Key Epochs
 // The epoch clock itself is modeled in parts/epochs.spthy.
@@ -151,208 +157,210 @@ lemma Easy_CurrentEpochStarted:
 // Journalist Enrollment
 
 rule Journalist_Enrollment[color=#ffee00]:
-  let j_sig_pk = pk(~j_sig_sk)
-      j_fetching_pk = 'g'^~j_fetching_sk
-      j_apke_pk = pk(~j_apke_sk)
-      sig_j_sig_pk = sign(<'nr-sig', j_sig_pk>, ~nr_sk)
-      sig_j_ltk = sign(<'j-sig-ltk', j_fetching_pk, j_apke_pk>, ~j_sig_sk)
+  let vk_J_sig = pk(~sk_J_sig)
+      pk_J_fetch = 'g'^~sk_J_fetch
+      pk_J_apke = pk(~sk_J_apke)
+      sigma_NR_J = sign(<'nr-sig', vk_J_sig>, ~sk_NR_sig)
+      sigma_J = sign(<'j-sig-ltk', pk_J_apke, pk_J_fetch>, ~sk_J_sig)
   in
-  [ !LongTerm_Newsroom_Key($NR, ~nr_sk)
-  , Fr(~j_sig_sk)
-  , Fr(~j_fetching_sk)
-  , Fr(~j_apke_sk) ]
+  [ !LongTerm_Newsroom_Key($NR, ~sk_NR_sig)
+  , Fr(~sk_J_sig)
+  , Fr(~sk_J_fetch)
+  , Fr(~sk_J_apke) ]
   --[ Journalist_Verified($NR, $J)
-    , Honest(j_fetching_pk)
-    , Honest(j_sig_pk)
-    , Honest(j_apke_pk)
-    , IsJournalistFetchingKey(~j_fetching_sk, j_fetching_pk)
-    , IsJournalistSIGKey($NR, ~j_sig_sk)
-    , IsJournalistAPKEKey(~j_apke_sk)
-    , OnlyOnce($J)
+    , Honest(pk_J_fetch)
+    , Honest(vk_J_sig)
+    , Honest(pk_J_apke)
+    , IsJournalistFetchingKey(~sk_J_fetch, pk_J_fetch)
+    , IsJournalistSIGKey($NR, ~sk_J_sig)
+    , IsJournalistAPKEKey(~sk_J_apke)
+    , OnlyOnce(<'j', $J>)
     , PrePQAttack() ]->
-  [ Out(<j_sig_pk, j_fetching_pk, j_apke_pk, sig_j_sig_pk, sig_j_ltk>)
+  [ Out(<vk_J_sig, pk_J_fetch, pk_J_apke, sigma_NR_J, sigma_J>)
   , !Journalist_Enrolled($NR, $J)
-  , !LongTerm_Journalist_SIG_Key($NR, $J, ~j_sig_sk)
-  , !LongTerm_Journalist_FETCHING_Key($J, ~j_fetching_sk)
-  , !LongTerm_Journalist_APKE_Key($J, ~j_apke_sk)
-  , !NonPQSecKey(~j_sig_sk)
-  , !NonPQSecKey(~j_fetching_sk) ]
+  , !LongTerm_Journalist_SIG_Key($NR, $J, ~sk_J_sig)
+  , !LongTerm_Journalist_FETCHING_Key($J, ~sk_J_fetch)
+  , !LongTerm_Journalist_APKE_Key($J, ~sk_J_apke)
+  , !NonPQSecKey(~sk_J_sig)
+  , !NonPQSecKey(~sk_J_fetch) ]
 
 rule Reveal_Journalist_SIG_Key[color=#ff6961]:
-  let j_sig_pk = pk(~j_sig_sk)
+  let vk_J_sig = pk(~sk_J_sig)
   in
-  [ !LongTerm_Journalist_SIG_Key($NR, $A, ~j_sig_sk) ]
-  --[ Reveal_Journalist_SIG_Key($NR, j_sig_pk)
+  [ !LongTerm_Journalist_SIG_Key($NR, $A, ~sk_J_sig) ]
+  --[ Reveal_Journalist_SIG_Key($NR, vk_J_sig)
     , AdversaryActivity() ]->
-  [ Out(~j_sig_sk) ]
+  [ Out(~sk_J_sig) ]
 
 rule Reveal_Journalist_Fetching[color=#ff6961]:
-  [ !LongTerm_Journalist_FETCHING_Key($A, ~j_fetching_sk) ]
-  --[ Reveal_Journalist_Fetching('g'^~j_fetching_sk)
+  [ !LongTerm_Journalist_FETCHING_Key($A, ~sk_J_fetch) ]
+  --[ Reveal_Journalist_Fetching('g'^~sk_J_fetch)
     , AdversaryActivity() ]->
-  [ Out(~j_fetching_sk) ]
+  [ Out(~sk_J_fetch) ]
 
 rule Reveal_Journalist_APKE[color=#ff6961]:
-  let j_apke_pk = pk(~j_apke_sk)
+  let pk_J_apke = pk(~sk_J_apke)
   in
-  [ !LongTerm_Journalist_APKE_Key($A, ~j_apke_sk) ]
-  --[ Reveal_Journalist_APKE(j_apke_pk)
+  [ !LongTerm_Journalist_APKE_Key($A, ~sk_J_apke) ]
+  --[ Reveal_Journalist_APKE(pk_J_apke)
     , AdversaryActivity() ]->
-  [ Out(~j_apke_sk) ]
+  [ Out(~sk_J_apke) ]
 
 lemma Easy_JournalistFetchingKeySecrecy[reuse]:
-  "All k pc #t1 #t2. IsJournalistFetchingKey(k, pc) @ #t1 & !KU(k) @ #t2
-    ==>   (Ex #x. Reveal_Journalist_Fetching(pc) @ #x & #x < #t2)
+  "All sk_J_fetch pk_J_fetch #t1 #t2. IsJournalistFetchingKey(sk_J_fetch, pk_J_fetch) @ #t1 & !KU(sk_J_fetch) @ #t2
+    ==>   (Ex #x. Reveal_Journalist_Fetching(pk_J_fetch) @ #x & #x < #t2)
         | (Ex #x. PQAttack() @ #x & #x < #t2)"
 
 lemma Easy_JournalistSIGKeySecrecy[reuse]:
-  "All nr k #t1 #t2. IsJournalistSIGKey(nr, k) @ #t1 & !KU(k) @ #t2
-    ==>   (Ex #x. Reveal_Journalist_SIG_Key(nr, pk(k)) @ #x & #x < #t2)
+  "All nr sk_J_sig #t1 #t2. IsJournalistSIGKey(nr, sk_J_sig) @ #t1 & !KU(sk_J_sig) @ #t2
+    ==>   (Ex #x. Reveal_Journalist_SIG_Key(nr, pk(sk_J_sig)) @ #x & #x < #t2)
         | (Ex #x. PQAttack() @ #x & #x < #t2)"
 
 lemma Easy_JournalistAPKEKeySecrecy[reuse]:
-  "All k #t1 #t2. IsJournalistAPKEKey(k) @ #t1 & !KU(k) @ #t2
-    ==> (Ex #x. Reveal_Journalist_APKE(pk(k)) @ #x & #x < #t2)"
+  "All sk_J_apke #t1 #t2. IsJournalistAPKEKey(sk_J_apke) @ #t1 & !KU(sk_J_apke) @ #t2
+    ==> (Ex #x. Reveal_Journalist_APKE(pk(sk_J_apke)) @ #x & #x < #t2)"
 
 rule Journalist_Register_Epoch_Key[color=#ffee00]:
-  let j_epke_pk = pk(~j_epke_sk)
-      j_eapke_pk = pk(~j_eapke_sk)
-      sig_j_stk = sign(<'j-sig-stk', j_epke_pk, j_eapke_pk, ~epoch>, ~j_sig_sk)
+  let pk_J_pke_e = pk(~sk_J_pke_e)
+      pk_J_apke_e = pk(~sk_J_apke_e)
+      sigma_J_i = sign(<'j-sig-stk', pk_J_apke_e, pk_J_pke_e, ~epoch>, ~sk_J_sig)
   in
-  [ !LongTerm_Journalist_SIG_Key($NR, $J, ~j_sig_sk)
+  [ !LongTerm_Journalist_SIG_Key($NR, $J, ~sk_J_sig)
   , !Epoch(~epoch)
-  , Fr(~j_epke_sk)
-  , Fr(~j_eapke_sk) ]
-  --[ Honest(j_epke_pk)
-    , Honest(j_eapke_pk)
+  , Fr(~sk_J_pke_e)
+  , Fr(~sk_J_apke_e) ]
+  --[ Honest(pk_J_pke_e)
+    , Honest(pk_J_apke_e)
     , CurrentEpoch(~epoch)
-    , IsJournalistEPKEKey(~j_epke_sk, ~epoch)
-    , IsJournalistEAPKEKey(~j_eapke_sk, ~epoch)
+    , IsJournalistEPKEKey(~sk_J_pke_e, ~epoch)
+    , IsJournalistEAPKEKey(~sk_J_apke_e, ~epoch)
     , PrePQAttack() ]->
-  [ Out(<j_epke_pk, j_eapke_pk, ~epoch, sig_j_stk>)
-  , !Journalist_Epoch_Key($J, ~j_epke_sk, ~j_eapke_sk, ~epoch)
-  , !NonPQSecKey(~j_epke_sk) ]
+  [ Out(<sigma_J_i, pk_J_apke_e, pk_J_pke_e, ~epoch>)
+  , !Journalist_Epoch_Key($J, ~sk_J_pke_e, ~sk_J_apke_e, ~epoch) ]
 
 rule Reveal_Journalist_EPKE[color=#ff6961]:
-  let j_epke_pk = pk(~j_epke_sk)
+  let pk_J_pke_e = pk(~sk_J_pke_e)
   in
-  [ !Journalist_Epoch_Key($J, ~j_epke_sk, ~j_eapke_sk, ~epoch) ]
-  --[ Reveal_Journalist_EPKE(j_epke_pk)
-    , JournalistEpochKeysAccessed(~j_epke_sk, ~j_eapke_sk, ~epoch)
+  [ !Journalist_Epoch_Key($J, ~sk_J_pke_e, ~sk_J_apke_e, ~epoch) ]
+  --[ Reveal_Journalist_EPKE(pk_J_pke_e)
+    , JournalistEpochKeysAccessed(~sk_J_pke_e, ~sk_J_apke_e, ~epoch)
     , AdversaryActivity() ]->
-  [ Out(~j_epke_sk) ]
+  [ Out(~sk_J_pke_e) ]
 
 rule Reveal_Journalist_EAPKE[color=#ff6961]:
-  let j_apke_pk = pk(~j_eapke_sk)
+  let pk_J_apke_e = pk(~sk_J_apke_e)
   in
-  [ !Journalist_Epoch_Key($J, ~j_epke_sk, ~j_eapke_sk, ~epoch) ]
-  --[ Reveal_Journalist_EAPKE(j_apke_pk)
-    , JournalistEpochKeysAccessed(~j_epke_sk, ~j_eapke_sk, ~epoch)
+  [ !Journalist_Epoch_Key($J, ~sk_J_pke_e, ~sk_J_apke_e, ~epoch) ]
+  --[ Reveal_Journalist_EAPKE(pk_J_apke_e)
+    , JournalistEpochKeysAccessed(~sk_J_pke_e, ~sk_J_apke_e, ~epoch)
     , AdversaryActivity() ]->
-  [ Out(~j_eapke_sk) ]
+  [ Out(~sk_J_apke_e) ]
 
 // For all journalists' short-term PKE keys across all epochs, if the attacker
-// knows some key at time t2, either it was revealed at some time x prior to t2
-// *and* before potentially being deleted; or there was a PQ attack prior to t2.
+// knows some key at time t2, it was revealed at some time x prior to t2 *and*
+// before potentially being deleted.
 lemma Easy_JournalistEPKEKeySecrecy[reuse]:
-  "All epke_sk epoch #t1 #t2. IsJournalistEPKEKey(epke_sk, epoch) @ #t1 & !KU(epke_sk) @ #t2
-    ==>   ( Ex #x. Reveal_Journalist_EPKE(pk(epke_sk)) @ #x & #x < #t2
-          & ( All eapke_sk #d.
-              JournalistEpochKeysDeleted(epke_sk, eapke_sk, epoch) @ #d
-              ==> #x < #d ) )
-        | (Ex #x. PQAttack() @ #x & #x < #t2)"
+  "All sk_J_pke_e epoch #t1 #t2. IsJournalistEPKEKey(sk_J_pke_e, epoch) @ #t1 & !KU(sk_J_pke_e) @ #t2
+    ==> ( Ex #x. Reveal_Journalist_EPKE(pk(sk_J_pke_e)) @ #x & #x < #t2
+        & ( All sk_J_apke_e #d.
+            JournalistEpochKeysDeleted(sk_J_pke_e, sk_J_apke_e, epoch) @ #d
+            ==> #x < #d ) )"
 
 // For all journalists' short-term APKE keys across all epochs, if the attacker
 // knows some key at time t2, it was revealed at some time x prior to t2 *and*
 // before potentially being deleted.
 lemma Easy_JournalistEAPKEKeySecrecy[reuse]:
-  "All eapke_sk epoch #t1 #t2. IsJournalistEAPKEKey(eapke_sk, epoch) @ #t1 & !KU(eapke_sk) @ #t2
-    ==> ( Ex #x. Reveal_Journalist_EAPKE(pk(eapke_sk)) @ #x & #x < #t2
-        & ( All epke_sk #d.
-            JournalistEpochKeysDeleted(epke_sk, eapke_sk, epoch) @ #d
+  "All sk_J_apke_e epoch #t1 #t2. IsJournalistEAPKEKey(sk_J_apke_e, epoch) @ #t1 & !KU(sk_J_apke_e) @ #t2
+    ==> ( Ex #x. Reveal_Journalist_EAPKE(pk(sk_J_apke_e)) @ #x & #x < #t2
+        & ( All sk_J_pke_e #d.
+            JournalistEpochKeysDeleted(sk_J_pke_e, sk_J_apke_e, epoch) @ #d
             ==> #x < #d ) )"
 
 // SOURCE MODEL
 // Sending
+//
+// The specification tells message and metadata plaintexts apart by their wire
+// formats (`MessagePlaintext` and `MetadataPlaintext`).  Wire formats are not
+// modeled, so the tags 'message' and 'metadata' stand in for that distinction.
 rule Source_Send[color=#58a820,no_derivcheck]:
-  let s_fetching_pk = 'g'^s_fetching_sk
-      s_apke_pk = pk(s_apke_sk)
-      pt1 = <'submission', s_fetching_pk, pk(s_pke_sk), ~msg>
-      j_fetching_pk = 'g'^k
-      ct1 = APKE_Enc(s_apke_sk, j_eapke_pk, pt1, $NR, j_fetching_pk)
-      pt2 = <'pk', s_apke_pk>
-      ct2 = PKE_Enc(j_epke_pk, pt2)
-      ct3 = j_fetching_pk^~x
-      ct4 = 'g'^~x
-      cts = <ct1, ct2, ct3, ct4>
+  let pk_S_fetch = 'g'^sk_S_fetch
+      pk_S_apke = pk(sk_S_apke)
+      pt = <'message', pk_S_fetch, pk(sk_S_pke), ~m>
+      pk_J_fetch = 'g'^k
+      ct_apke = APKE_Enc(sk_S_apke, pk_J_apke_e, pt, $NR, pk_J_fetch)
+      pt_metadata = <'metadata', pk_S_apke>
+      ct_pke = PKE_Enc(pk_J_pke_e, pt_metadata)
+      C_S = <ct_apke, ct_pke>
+      X = 'g'^~x
+      Z = pk_J_fetch^~x
+      envelope = <C_S, X, Z>
   in
-  [ !LongTerm_Source_Key(s_fetching_sk, s_pke_sk, s_apke_sk)
-  , !Public_Newsroom_Key($NR, nr_pk)
-  , In(<j_sig_pk, j_fetching_pk, j_apke_pk, j_epke_pk, j_eapke_pk, sig_j_sig_pk, sig_j_ltk, sig_j_stk>)
+  [ !LongTerm_Source_Key($NR, sk_S_fetch, sk_S_pke, sk_S_apke)
+  , !Public_Newsroom_Key($NR, vk_NR_sig)
+  , In(<vk_J_sig, pk_J_fetch, pk_J_apke, sigma_NR_J, sigma_J, sigma_J_i, pk_J_apke_e, pk_J_pke_e>)
   , !Epoch(~epoch)
-  , Fr(~sess), Fr(~x), Fr(~msg), Fr(~id) ]
+  , Fr(~sess), Fr(~x), Fr(~m), Fr(~id) ]
   --[ CurrentEpoch(~epoch)
       // check signatures of journalist's long-term signature and short-term encryption keys
-    , Eq(verify(sig_j_sig_pk, <'nr-sig', j_sig_pk>, nr_pk), true)
-    , Eq(verify(sig_j_ltk, <'j-sig-ltk', j_fetching_pk, j_apke_pk>, j_sig_pk), true)
-    , Eq(verify(sig_j_stk, <'j-sig-stk', j_epke_pk, j_eapke_pk, ~epoch>, j_sig_pk), true)
+    , Eq(verify(sigma_NR_J, <'nr-sig', vk_J_sig>, vk_NR_sig), true)
+    , Eq(verify(sigma_J, <'j-sig-ltk', pk_J_apke, pk_J_fetch>, vk_J_sig), true)
+    , Eq(verify(sigma_J_i, <'j-sig-stk', pk_J_apke_e, pk_J_pke_e, ~epoch>, vk_J_sig), true)
       // Actions for Lemmas
-    , SourceSubmission(~id, s_fetching_pk, s_apke_pk, j_eapke_pk, j_fetching_pk, $NR, ~epoch, ~msg)
-    , SubmissionSource(cts)
-    , ServerSource(<ct1, ct2>)
+    , SourceSubmission(~id, pk_S_fetch, pk_S_apke, pk_J_apke_e, pk_J_fetch, $NR, ~epoch, ~m)
+    , SubmissionSource(envelope)
+    , ServerSource(C_S)
     , ClientSession(~sess)
     , SourceSession(~sess)
-    , SourceSubmissionFor(~id, j_fetching_pk)
+    , SourceSubmissionFor(~id, pk_J_fetch)
     , ClassicSecret(~x)
-    , Submit(~id, cts)
+    , Submit(~id, envelope)
     , PrePQAttack()
     ]->
-  [ !Submission($NR, ~id, cts)
-  , FetchToken(~id)
-  , !APKE_MessageSpace(pt1)
-  , !PKE_MessageSpace(pt2)
+  [ !Submission($NR, ~id, envelope)
+  , !APKE_MessageSpace(pt)
+  , !PKE_MessageSpace(pt_metadata)
   , !NonPQSecKey(~x) ]
 
 // Receiving
 rule Source_Query[color=#58a820]:
-  [ !LongTerm_Source_Key(s_fetching_sk, s_pke_sk, s_apke_sk)
-  , !Public_Newsroom_Key($NR, nr_pk)
+  [ !LongTerm_Source_Key($NR, sk_S_fetch, sk_S_pke, sk_S_apke)
+  , !Public_Newsroom_Key($NR, vk_NR_sig)
   , Fr(~sess) ]
   --[ ClientSource('request')
     , PrePQAttack()
     , ClientSession(~sess)
     , SourceSession(~sess) ]->
   [ Client_Out(~sess, $NR, 'request')
-  , SourceQueried($S, $NR, ~sess, s_fetching_sk) ]
+  , SourceQueried($NR, ~sess, sk_S_fetch) ]
 
 rule Source_ChallengeResponse[color=#58a820,no_derivcheck]:
-  let challenge_pc = 'g'^k
-      challenge_key = kdf(<$NR, challenge_pc^s_fetching_sk>)
+  let Q = 'g'^k
+      idk = kdf(<$NR, Q^sk_S_fetch>)
   in
-  [ SourceQueried($S, $NR, ~sess, s_fetching_sk)
-  , Client_In(~sess, $NR, <challenge_pc, senc(id, challenge_key)>) ]
+  [ SourceQueried($NR, ~sess, sk_S_fetch)
+  , Client_In(~sess, $NR, <senc(id, idk), Q>) ]
   --[ PrePQAttack()
     , ClientSession(~sess)
     , SourceSession(~sess) ]->
   [ Client_Out(~sess, $NR, id)
-  , SourceResponded($S, $NR, ~sess) ]
+  , SourceResponded($NR, ~sess) ]
 
 rule Source_Recv[color=#58a820]:
-  let pt1 = <'submission', m>
-      pt2 = <'pk', j_apke_pk>
+  let pt = <'message', m>
+      pt_metadata = <'metadata', pk_J_apke>
   in
-  [ SourceResponded($S, $NR, ~sess)
-  , Client_In(~sess, $NR, <ct1, ct2>)
-  , In(<j_sig_pk, j_fetching_pk, j_apke_pk, sig_j_sig_pk, sig_j_ltk>)
-  , !APKE_MessageSpace(pt1), !PKE_MessageSpace(pt2)
-  , !LongTerm_Source_Key(s_fetching_sk, s_pke_sk, s_apke_sk)
-  , !Public_Newsroom_Key($NR, nr_pk) ]
-  --[ APKE_Dec(ct1, j_apke_pk, s_apke_sk, $NR, 'g'^s_fetching_sk, pt1)
-    , PKE_Dec(ct2, s_pke_sk, pt2)
-    , Eq(verify(sig_j_sig_pk, <'nr-sig', j_sig_pk>, nr_pk), true)
-    , Eq(verify(sig_j_ltk, <'j-sig-ltk', j_fetching_pk, j_apke_pk>, j_sig_pk), true)
+  [ SourceResponded($NR, ~sess)
+  , Client_In(~sess, $NR, <ct_apke, ct_pke>)
+  , In(<vk_J_sig, pk_J_fetch, pk_J_apke, sigma_NR_J, sigma_J>)
+  , !APKE_MessageSpace(pt), !PKE_MessageSpace(pt_metadata)
+  , !LongTerm_Source_Key($NR, sk_S_fetch, sk_S_pke, sk_S_apke)
+  , !Public_Newsroom_Key($NR, vk_NR_sig) ]
+  --[ APKE_Dec(ct_apke, pk_J_apke, sk_S_apke, $NR, 'g'^sk_S_fetch, pt)
+    , PKE_Dec(ct_pke, sk_S_pke, pt_metadata)
+    , Eq(verify(sigma_NR_J, <'nr-sig', vk_J_sig>, vk_NR_sig), true)
+    , Eq(verify(sigma_J, <'j-sig-ltk', pk_J_apke, pk_J_fetch>, vk_J_sig), true)
       // Actions for Lemmas
-    , Source_Received(pk(s_apke_sk), 'g'^s_fetching_sk, j_apke_pk, $NR, m)
+    , Source_Received(pk(sk_S_apke), 'g'^sk_S_fetch, pk_J_apke, $NR, m)
     , PrePQAttack()
     , ClientSession(~sess)
     , SourceSession(~sess)
@@ -373,12 +381,12 @@ rule Journalist_Query[color=#0a0aff]:
   , JournalistQueried($J, $NR, ~sess) ]
 
 rule Journalist_ChallengeResponse[color=#0a0aff,no_derivcheck]:
-  let challenge_pc = 'g'^k
-      challenge_key = kdf(<$NR, challenge_pc^~j_fetching_sk>)
+  let Q = 'g'^k
+      idk = kdf(<$NR, Q^~sk_J_fetch>)
   in
   [ JournalistQueried($J, $NR, ~sess)
-  , !LongTerm_Journalist_FETCHING_Key($J, ~j_fetching_sk)
-  , Client_In(~sess, $NR, <challenge_pc, senc(id, challenge_key)>) ]
+  , !LongTerm_Journalist_FETCHING_Key($J, ~sk_J_fetch)
+  , Client_In(~sess, $NR, <senc(id, idk), Q>) ]
   --[ PrePQAttack()
     , ClientSession(~sess)
     , JournalistSession(~sess) ]->
@@ -386,110 +394,131 @@ rule Journalist_ChallengeResponse[color=#0a0aff,no_derivcheck]:
   , JournalistResponded($J, $NR, ~sess) ]
 
 rule Journalist_Recv[color=#0a0aff,no_derivcheck]:
-  let s_fetching_pk = 'g'^k
-      j_eapke_pk = pk(~j_eapke_sk)
-      pt1 = <'submission', s_fetching_pk, s_pke_pk, m>
-      pt2 = <'pk', s_apke_pk>
+  let pk_S_fetch = 'g'^k
+      pk_J_apke_e = pk(~sk_J_apke_e)
+      pt = <'message', pk_S_fetch, pk_S_pke, m>
+      pt_metadata = <'metadata', pk_S_apke>
   in
   [ JournalistResponded($J, $NR, ~sess)
-  , !LongTerm_Journalist_SIG_Key($NR, $J, ~j_sig_sk)
-  , !LongTerm_Journalist_FETCHING_Key($J, ~j_fetching_sk)
-  , !Journalist_Epoch_Key($J, ~j_epke_sk, ~j_eapke_sk, ~epoch)
-  , Client_In(~sess, $NR, <ct1, ct2>)
-  , !APKE_MessageSpace(pt1), !PKE_MessageSpace(pt2) ]
-  --[ APKE_Dec(ct1, s_apke_pk, ~j_eapke_sk, $NR, 'g'^~j_fetching_sk, pt1)
-    , PKE_Dec(ct2, ~j_epke_sk, pt2)
+  , !LongTerm_Journalist_SIG_Key($NR, $J, ~sk_J_sig)
+  , !LongTerm_Journalist_FETCHING_Key($J, ~sk_J_fetch)
+  , !Journalist_Epoch_Key($J, ~sk_J_pke_e, ~sk_J_apke_e, ~epoch)
+  , Client_In(~sess, $NR, <ct_apke, ct_pke>)
+  , !APKE_MessageSpace(pt), !PKE_MessageSpace(pt_metadata) ]
+  --[ APKE_Dec(ct_apke, pk_S_apke, ~sk_J_apke_e, $NR, 'g'^~sk_J_fetch, pt)
+    , PKE_Dec(ct_pke, ~sk_J_pke_e, pt_metadata)
     // Actions for Lemmas
-    , Journalist_Received(j_eapke_pk, 'g'^~j_fetching_sk, $NR, s_fetching_pk, s_apke_pk, m)
+    , Journalist_Received(pk_J_apke_e, 'g'^~sk_J_fetch, $NR, pk_S_fetch, pk_S_apke, m)
     , ClientSession(~sess)
     , JournalistSession(~sess)
-    , JournalistEpochKeysAccessed(~j_epke_sk, ~j_eapke_sk, ~epoch)
+    , JournalistEpochKeysAccessed(~sk_J_pke_e, ~sk_J_apke_e, ~epoch)
     , PrePQAttack()
     ]->
-  [ Journalist_Recv($J, j_eapke_pk, s_fetching_pk, s_pke_pk, s_apke_pk) ]
+  [ Journalist_Recv($J, pk_J_apke_e, pk_S_fetch, pk_S_pke, pk_S_apke) ]
 
 // A journalist can delete their keys for a given epoch at any time...
 rule Journalist_Delete_Epoch_Keys[color=#0a0aff]:
-  [ !Journalist_Epoch_Key($J, ~j_epke_sk, ~j_eapke_sk, ~epoch) ]
-  --[ JournalistEpochKeysDeleted(~j_epke_sk, ~j_eapke_sk, ~epoch) ]->
+  [ !Journalist_Epoch_Key($J, ~sk_J_pke_e, ~sk_J_apke_e, ~epoch) ]
+  --[ JournalistEpochKeysDeleted(~sk_J_pke_e, ~sk_J_apke_e, ~epoch) ]->
   [ ]
 
 // ...*after* that epoch has ended.
 restriction EpochKeysMinimumLifetime:
-    "All epoch epke_sk eapke_sk #t1.
-        JournalistEpochKeysDeleted(epke_sk, eapke_sk, epoch) @ #t1
+    "All epoch sk_J_pke_e sk_J_apke_e #t1.
+        JournalistEpochKeysDeleted(sk_J_pke_e, sk_J_apke_e, epoch) @ #t1
       ==> ( Ex #t0. EpochEnded(epoch) @ #t0
           & #t0 < #t1 )"
 
 // By definition, they can't use those keys once they've been deleted.
 restriction EpochKeysAvailable:
-    "All epoch epke_sk eapke_sk #t1 #t2.
-      JournalistEpochKeysAccessed(epke_sk, eapke_sk, epoch) @ #t1
-    & JournalistEpochKeysDeleted(epke_sk, eapke_sk, epoch) @ #t2
+    "All epoch sk_J_pke_e sk_J_apke_e #t1 #t2.
+      JournalistEpochKeysAccessed(sk_J_pke_e, sk_J_apke_e, epoch) @ #t1
+    & JournalistEpochKeysDeleted(sk_J_pke_e, sk_J_apke_e, epoch) @ #t2
   ==> #t1 < #t2"
 
 // Sending
 rule Journalist_Send[color=#0a0aff]:
-  let j_apke_pk = pk(~j_apke_sk)
-      j_sig_pk = pk(~j_sig_sk)
-      pt1 = <'submission', ~msg>
-      ct1 = APKE_Enc(~j_apke_sk, s_apke_pk, pt1, $NR, s_fetching_pk)
-      pt2 = <'pk', j_apke_pk>
-      ct2 = PKE_Enc(s_pke_pk, pt2)
-      ct3 = s_fetching_pk^~x
-      ct4 = 'g'^~x
-      cts = <ct1, ct2, ct3, ct4>
+  let pk_J_apke = pk(~sk_J_apke)
+      vk_J_sig = pk(~sk_J_sig)
+      pt = <'message', ~m>
+      ct_apke = APKE_Enc(~sk_J_apke, pk_S_apke, pt, $NR, pk_S_fetch)
+      pt_metadata = <'metadata', pk_J_apke>
+      ct_pke = PKE_Enc(pk_S_pke, pt_metadata)
+      C_S = <ct_apke, ct_pke>
+      X = 'g'^~x
+      Z = pk_S_fetch^~x
+      envelope = <C_S, X, Z>
   in
-  [ Journalist_Recv($J, j_eapke_pk, s_fetching_pk, s_pke_pk, s_apke_pk)
+  [ Journalist_Recv($J, pk_J_apke_e, pk_S_fetch, pk_S_pke, pk_S_apke)
   , !Journalist_Enrolled($NR, $J)
-  , !LongTerm_Journalist_APKE_Key($J, ~j_apke_sk)
-  , !LongTerm_Journalist_SIG_Key($NR, $J, ~j_sig_sk)
-  , !LongTerm_Journalist_FETCHING_Key($J, ~j_fetching_sk)
-  , Fr(~sess), Fr(~msg), Fr(~x), Fr(~id) ]
-  --[ SubmissionSource(<ct1, ct2, ct3, ct4>)
-    , ServerSource(<ct1, ct2>)
+  , !LongTerm_Journalist_APKE_Key($J, ~sk_J_apke)
+  , !LongTerm_Journalist_SIG_Key($NR, $J, ~sk_J_sig)
+  , !LongTerm_Journalist_FETCHING_Key($J, ~sk_J_fetch)
+  , Fr(~sess), Fr(~m), Fr(~x), Fr(~id) ]
+  --[ SubmissionSource(envelope)
+    , ServerSource(C_S)
       // Actions for Lemmas
-    , JournalistSubmission(~id, j_apke_pk, j_eapke_pk, $NR, s_apke_pk, s_fetching_pk, ~msg)
+    , JournalistSubmission(~id, pk_J_apke, pk_J_apke_e, $NR, pk_S_apke, pk_S_fetch, ~m)
     , ClientSession(~sess)
     , JournalistSession(~sess)
-    , JournalistSubmissionFor(~id, s_fetching_pk)
+    , JournalistSubmissionFor(~id, pk_S_fetch)
     , ClassicSecret(~x)
-    , Submit(~id, cts)
+    , Submit(~id, envelope)
     , PrePQAttack()
     ]->
-  [ !Submission($NR, ~id, cts)
-  , FetchToken(~id)
-  , !APKE_MessageSpace(pt1)
-  , !PKE_MessageSpace(pt2)
+  [ !Submission($NR, ~id, envelope)
+  , !APKE_MessageSpace(pt)
+  , !PKE_MessageSpace(pt_metadata)
   , !NonPQSecKey(~x) ]
 
 // SECUREDROP INSTANCE
 
 rule ServerChallenge[color=#c24bb8,no_derivcheck]:
-  let pk = 'g'^k1
-      ss = 'g'^k2
-      cts = <ct1, ct2, ss, pk>
-      challenge = senc(~id, kdf(<$NR, ss^~r>))
+  let X = 'g'^k1
+      Z = 'g'^k2
+      C_S = <ct_apke, ct_pke>
+      envelope = <C_S, X, Z>
+      Q = X^~r
+      // The specification has KDF(Z^r, NR).  Here $NR comes first: a leading
+      // public name lets Tamarin tell challenge keys apart by newsroom before
+      // it has to reason about the Diffie-Hellman term.  Likewise in
+      // Source_ChallengeResponse and Journalist_ChallengeResponse.
+      idk = kdf(<$NR, Z^~r>)
+      eid = senc(~id, idk)
   in
   [ Server_In(~sess, $NR, 'request')
-  , !Submission($NR, ~id, cts)
+  , !Submission($NR, ~id, envelope)
   , Fr(~r) ]
-  --[ ServerSource(<pk^~r, challenge>)
+  --[ ServerSource(<eid, Q>)
     , ClientSource(~id)
-    , FetchStart(~id, $NR, ss^~r)
+    , FetchStart(~id, $NR, Z^~r)
     , ClassicSecret(~r)
-    , IsSubmission(~id, cts)
+    , IsSubmission(~id, envelope)
     , PrePQAttack() ]->
-  [ Server_Out(~sess, $NR, <pk^~r, challenge>)
-  , Challenged($NR, ~sess, ~id, ct1, ct2) ]
+  [ Server_Out(~sess, $NR, <eid, Q>)
+  , !NonPQSecKey(~r)
+  , Challenged($NR, ~sess, ~id, ct_apke, ct_pke) ]
 
 rule ServerChallengeSuccess[color=#c24bb8]:
-  [ Challenged($NR, ~sess, ~id, ct1, ct2)
-  , FetchToken(~id)
+  [ Challenged($NR, ~sess, ~id, ct_apke, ct_pke)
   , Server_In(~sess, $NR, ~id) ]
   --[ Fetched(~id)
     , PrePQAttack() ]->
-  [ Server_Out(~sess, $NR, <ct1, ct2>) ]
+  [ Server_Out(~sess, $NR, <ct_apke, ct_pke>) ]
+
+// The server can delete a submission at any time...
+rule Server_DeleteSubmission[color=#c24bb8]:
+  [ !Submission($NR, ~id, envelope) ]
+  --[ SubmissionDeleted(~id) ]->
+  [ ]
+
+// ...so all other reads of it must precede deletion.
+restriction SubmissionAvailable:
+  "All id #t.
+    SubmissionDeleted(id) @ #t
+    ==> ( All nr ss #x. FetchStart(id, nr, ss) @ #x ==> #x < #t )
+      & ( All #x. Fetched(id) @ #x ==> #x < #t )
+      & ( All #x. DBRead(id) @ #x ==> #x < #t )"
 
 /**
  * We model submissions not using the secure channel (as one might expect), but
@@ -499,31 +528,28 @@ rule ServerChallengeSuccess[color=#c24bb8]:
  * they are fetched, etc.
  */
 rule AdversarySubmit[color=#ff6961]:
-  [ In(cts), Fr(~id) ]
-  --[ Submitted(cts)
+  [ In(envelope), Fr(~id) ]
+  --[ Submitted(envelope)
     , AdversaryActivity()
     , AdversarySubmit(~id)
-    , Submit(~id, cts) ]->
-  [ !Submission($NR, ~id, cts)
-  , FetchToken(~id) ]
+    , Submit(~id, envelope) ]->
+  [ !Submission($NR, ~id, envelope) ]
 
 rule SubmissionAccess[color=#ff6961]:
-  [ !PassiveCompromise($NR), !Submission($NR, ~id, cts) ]
-  --[ SubmissionSources(cts)
+  [ !PassiveCompromise($NR), !Submission($NR, ~id, envelope) ]
+  --[ SubmissionSources(envelope)
     , DBRead(~id)
-    , IsSubmission(~id, cts)
+    , IsSubmission(~id, envelope)
     , AdversaryActivity() ]->
-  [ Out(cts) ]
-
-restriction SubmissionAccessTime:
-  "All id #t1 #t2. DBRead(id) @ #t1 & Fetched(id) @ #t2 ==> #t1 < #t2"
+  [ Out(~id)
+  , Out(envelope) ]
 
 // RESTRICTIONS AND LEMMAS
 
 lemma Easy_Submissions[sources]:
-  "All cts #t. SubmissionSources(cts) @ #t
-    ==>   (Ex #x. SubmissionSource(cts) @ #x)
-        | (Ex #x. KU(cts) @ #x & #x < #t)"
+  "All envelope #t. SubmissionSources(envelope) @ #t
+    ==>   (Ex #x. SubmissionSource(envelope) @ #x)
+        | (Ex #x. KU(envelope) @ #x & #x < #t)"
 
 lemma Auto_SecureChannelSources[sources]:
   "(All m #t. ClientSources(m) @ #t
@@ -531,9 +557,9 @@ lemma Auto_SecureChannelSources[sources]:
         | (Ex #x. KU(m) @ #x & #x < #t))
   & (All m #t. ServerSources(m) @ #t
     ==>   (Ex #x. ServerSource(m) @ #x)
-        | (Ex ct1 ct2 #x1 #x2. m = <ct1, ct2>
-            & KU(ct1) @ #x1 & #x1 < #t
-            & KU(ct2) @ #x2 & #x2 < #t)
+        | (Ex ct_apke ct_pke #x1 #x2. m = <ct_apke, ct_pke>
+            & KU(ct_apke) @ #x1 & #x1 < #t
+            & KU(ct_pke) @ #x2 & #x2 < #t)
         | (Ex #x. KU(m) @ #x & #x < #t))"
 
 restriction Eq:
@@ -544,18 +570,18 @@ restriction OnlyOnce:
 
 lemma Executability:
 exists-trace
-  "Ex #t1 #t2 #t3 #t4 #t5 #t6 s_fetch_pk s_apke_pk j_apke_pk nr epoch srs m1 sid j_epke_sk j_eapke_sk j_fetching_pk m2 sss jrs jid s_fetching_pk jss.
-        Source_Received(s_apke_pk, s_fetch_pk, j_apke_pk, nr, m1) @ #t1
+  "Ex #t1 #t2 #t3 #t4 #t5 #t6 pk_S_fetch pk_S_apke pk_J_apke nr epoch srs m1 sid sk_J_pke_e sk_J_apke_e pk_J_fetch m2 sss jrs jid pk_R_fetch jss.
+        Source_Received(pk_S_apke, pk_S_fetch, pk_J_apke, nr, m1) @ #t1
       & SourceSession(srs) @ #t1
-      & SourceSubmission(sid, s_fetch_pk, s_apke_pk, pk(j_eapke_sk), j_fetching_pk, nr, epoch, m2) @ #t2
+      & SourceSubmission(sid, pk_S_fetch, pk_S_apke, pk(sk_J_apke_e), pk_J_fetch, nr, epoch, m2) @ #t2
       & SourceSession(sss) @ #t2
       & EpochEnded(epoch) @ #t3
         & #t2 < #t3  // source submits *within* `epoch`
         & #t3 < #t4  // journalist fetches and decrypts *after* `epoch`
       & JournalistQuery(jrs) @ #t4
-      & JournalistSubmission(jid, j_apke_pk, pk(j_eapke_sk), nr, s_apke_pk, s_fetching_pk, m1) @ #t5
+      & JournalistSubmission(jid, pk_J_apke, pk(sk_J_apke_e), nr, pk_S_apke, pk_R_fetch, m1) @ #t5
       & JournalistSession(jss) @ #t5
-      & JournalistEpochKeysDeleted(j_epke_sk, j_eapke_sk, epoch) @ #t6
+      & JournalistEpochKeysDeleted(sk_J_pke_e, sk_J_apke_e, epoch) @ #t6
       & (All s #x. JournalistSession(s) @ #x ==> (s = jrs) | (s = jss))
       & (All s #x. SourceSession(s) @ #x ==> (s = srs) | (s = sss))
       & (not Ex #x. AdversaryActivity() @ #x)"
@@ -568,21 +594,21 @@ lemma Easy_EphemeralDHSecrecy[reuse]:
 
 // A message that a journalist accepts from some source S was sent by S.
 lemma Agreement_Source[reuse]:
-  "All j_eapke_pk j_fetching_pk nr  s_fetch_pk s_apke_pk m #t.
-        Journalist_Received(j_eapke_pk, j_fetching_pk, nr, s_fetch_pk, s_apke_pk, m) @ #t
-    ==>   (Ex id e #x. SourceSubmission(id, s_fetch_pk, s_apke_pk, j_eapke_pk, j_fetching_pk, nr, e, m) @ #x & #x < #t)
-        | (not Ex #x. Source(s_apke_pk) @ #x)
-        | (Ex #x. Reveal_Journalist_EAPKE(j_eapke_pk) @ #x & #x < #t)
-        | (Ex #x. Reveal_Source_APKE(s_apke_pk) @ #x & #x < #t)"
+  "All pk_J_apke_e pk_J_fetch nr  pk_S_fetch pk_S_apke m #t.
+        Journalist_Received(pk_J_apke_e, pk_J_fetch, nr, pk_S_fetch, pk_S_apke, m) @ #t
+    ==>   (Ex id e #x. SourceSubmission(id, pk_S_fetch, pk_S_apke, pk_J_apke_e, pk_J_fetch, nr, e, m) @ #x & #x < #t)
+        | (not Ex #x. Source(pk_S_apke) @ #x)
+        | (Ex #x. Reveal_Journalist_EAPKE(pk_J_apke_e) @ #x & #x < #t)
+        | (Ex #x. Reveal_Source_APKE(pk_S_apke) @ #x & #x < #t)"
 
 // A message that a source accepts from some journalist J was sent by J.
 lemma Agreement_Journalist[reuse]:
-  "All j_apke_pk nr s_apke_pk s_fetch_pk m #t.
-        Source_Received(s_apke_pk, s_fetch_pk, j_apke_pk, nr, m) @ #t
-    ==>   (Ex id j_eapke_pk #x. JournalistSubmission(id, j_apke_pk, j_eapke_pk, nr, s_apke_pk, s_fetch_pk, m) @ #x & #x < #t)
-        | (Ex #x. Reveal_Journalist_APKE(j_apke_pk) @ #x & #x < #t)
-        | (Ex #x. Reveal_Source_APKE(s_apke_pk) @ #x & #x < #t)
-        | (Ex j_sig_pk #x. Reveal_Journalist_SIG_Key(nr, j_sig_pk) @ #x & #x < #t)
+  "All pk_J_apke nr pk_S_apke pk_S_fetch m #t.
+        Source_Received(pk_S_apke, pk_S_fetch, pk_J_apke, nr, m) @ #t
+    ==>   (Ex id pk_J_apke_e #x. JournalistSubmission(id, pk_J_apke, pk_J_apke_e, nr, pk_S_apke, pk_S_fetch, m) @ #x & #x < #t)
+        | (Ex #x. Reveal_Journalist_APKE(pk_J_apke) @ #x & #x < #t)
+        | (Ex #x. Reveal_Source_APKE(pk_S_apke) @ #x & #x < #t)
+        | (Ex vk_J_sig #x. Reveal_Journalist_SIG_Key(nr, vk_J_sig) @ #x & #x < #t)
         | (Ex #x. Reveal_Newsroom_Key(nr) @ #x & #x < #t)"
 
 // The APKE key that a source uses at time t to encrypt to some journalist J in
@@ -590,23 +616,23 @@ lemma Agreement_Journalist[reuse]:
 lemma Agreement_JournalistEpochKey:
   "All
       id m #t
-      s_fetch_pk s_apke_pk
-      j_eapke_pk j_fetching_pk
+      pk_S_fetch pk_S_apke
+      pk_J_apke_e pk_J_fetch
       nr epoch.
-    SourceSubmission(id, s_fetch_pk, s_apke_pk, j_eapke_pk, j_fetching_pk, nr, epoch, m) @ #t
-    ==> ( Ex eapke_sk #x.
-            IsJournalistEAPKEKey(eapke_sk, epoch) @ #x
-          & j_eapke_pk = pk(eapke_sk)
+    SourceSubmission(id, pk_S_fetch, pk_S_apke, pk_J_apke_e, pk_J_fetch, nr, epoch, m) @ #t
+    ==> ( Ex sk_J_apke_e #x.
+            IsJournalistEAPKEKey(sk_J_apke_e, epoch) @ #x
+          & pk_J_apke_e = pk(sk_J_apke_e)
           & #x < #t )
-      | ( Ex j_sig_pk #x.
-            Reveal_Journalist_SIG_Key(nr, j_sig_pk) @ #x
+      | ( Ex vk_J_sig #x.
+            Reveal_Journalist_SIG_Key(nr, vk_J_sig) @ #x
           & #x < #t )
       | ( Ex #x.
             Reveal_Newsroom_Key(nr) @ #x
           & #x < #t )"
 
 lemma Easy_SubmissionEquality[reuse]:
-  "All id cts1 cts2 #t1 #t2. IsSubmission(id, cts1) @ #t1 & Submit(id, cts2) @ #t2 ==> cts1 = cts2"
+  "All id envelope1 envelope2 #t1 #t2. IsSubmission(id, envelope1) @ #t1 & Submit(id, envelope2) @ #t2 ==> envelope1 = envelope2"
 
 lemma Easy_FetchStartNewsroomEquality[reuse]:
   "All id nr1 nr2 ss1 ss2 #t1 #t2.
@@ -615,60 +641,61 @@ lemma Easy_FetchStartNewsroomEquality[reuse]:
 
 // Auto-provable in 2345.66s (Tamarin server)
 lemma Auto_FetchingSharedSecretSecrecySourceSubmission[reuse]:
-  "All id nr ss j_fetch_pk #t1 #t2 #t3 #t4.
+  "All id nr ss pk_J_fetch #t1 #t2 #t3 #t4.
         ( FetchStart(id, nr, ss) @ #t1
         & Fetched(id) @ #t2
-        & SourceSubmissionFor(id, j_fetch_pk) @ #t3
+        & SourceSubmissionFor(id, pk_J_fetch) @ #t3
         & !KU(ss) @ #t4
         & #t4 < #t2)
-    ==>   (Ex #x. Reveal_Journalist_Fetching(j_fetch_pk) @ #x & #x < #t2)
-        | (Ex j_sig_pk #x. Reveal_Journalist_SIG_Key(nr, j_sig_pk) @ #x & #x < #t3)
+    ==>   (Ex #x. Reveal_Journalist_Fetching(pk_J_fetch) @ #x & #x < #t2)
+        | (Ex vk_J_sig #x. Reveal_Journalist_SIG_Key(nr, vk_J_sig) @ #x & #x < #t3)
         | (Ex #x. Reveal_Newsroom_Key(nr) @ #x & #x < #t3)"
 
 // Auto-provable in 3648.20s (Tamarin server)
 lemma Auto_FetchingSharedSecretSecrecyJournalistSubmission[reuse]:
-  "All id nr ss s_fetch_pk #t1 #t2 #t3 #t4 #t5.
+  "All id nr ss pk_S_fetch #t1 #t2 #t3 #t4 #t5.
         ( FetchStart(id, nr, ss) @ #t1
         & Fetched(id) @ #t2
-        & JournalistSubmissionFor(id, s_fetch_pk) @ #t3
-        & SourceFetchPk(s_fetch_pk) @ #t4
+        & JournalistSubmissionFor(id, pk_S_fetch) @ #t3
+        & SourceFetchPk(pk_S_fetch) @ #t4
         & !KU(ss) @ #t5
         & #t5 < #t2)
-    ==>   (Ex #x. Reveal_Source_Fetching(s_fetch_pk) @ #x & #x < #t2)"
+    ==>   (Ex #x. Reveal_Source_Fetching(pk_S_fetch) @ #x & #x < #t2)"
 
 lemma Auto_FetchingChallengeSecrecy[reuse]:
   "All id nr ss #t1 #t2 #t4.
           FetchStart(id, nr, ss) @ #t1
         & Fetched(id) @ #t2
         & !KU(id) @ #t4 & #t4 < #t2
-        & ( (Ex j_fetch_pk #t2. SourceSubmissionFor(id, j_fetch_pk) @ #t2)
-          | (Ex s_fetch_pk #t2 #t3. JournalistSubmissionFor(id, s_fetch_pk) @ #t2
-              & SourceFetchPk(s_fetch_pk) @ #t3))
+        & ( (Ex pk_J_fetch #t2. SourceSubmissionFor(id, pk_J_fetch) @ #t2)
+          | (Ex pk_S_fetch #t2 #t3. JournalistSubmissionFor(id, pk_S_fetch) @ #t2
+              & SourceFetchPk(pk_S_fetch) @ #t3))
     ==>   (Ex ss_any #t0 #x. FetchStart(id, nr, ss_any) @ #t0 & !KU(ss_any) @ #x & #x < #t4)
-        | (Ex #x. SecureDropInstanceCompromise(nr) @ #x)"
+        | (Ex #x. SecureDropInstanceReadAccess(nr) @ #x & #x < #t4)
+        | (Ex #x. SecureDropInstanceCompromise(nr) @ #x & #x < #t4)"
 
 lemma Secrecy_SourceSubmission:
-  "All id s_fetch_pk s_apke_pk j_eapke_pk nr e m j_fetching_pk #t.
-        SourceSubmission(id, s_fetch_pk, s_apke_pk, j_eapke_pk, j_fetching_pk, nr, e, m) @ #t
+  "All id pk_S_fetch pk_S_apke pk_J_apke_e nr e m pk_J_fetch #t.
+        SourceSubmission(id, pk_S_fetch, pk_S_apke, pk_J_apke_e, pk_J_fetch, nr, e, m) @ #t
     ==>   (not Ex #x. K(m) @ #x)
         | (Ex #x. Reveal_Newsroom_Key(nr) @ #x & #x < #t)
-        | (Ex j_sig_pk #x. Reveal_Journalist_SIG_Key(nr, j_sig_pk) @ #x & #x < #t)
+        | (Ex vk_J_sig #x. Reveal_Journalist_SIG_Key(nr, vk_J_sig) @ #x & #x < #t)
         | ( ( (Ex #x #y. Fetched(id) @ #x
-                & Reveal_Journalist_Fetching(j_fetching_pk) @ #y & #y < #x)
+                & Reveal_Journalist_Fetching(pk_J_fetch) @ #y & #y < #x)
             | (Ex #x. SecureDropInstanceReadAccess(nr) @ #x)
             | (Ex #x. SecureDropInstanceCompromise(nr) @ #x))
-          & (Ex #x. Reveal_Journalist_EAPKE(j_eapke_pk) @ #x))"
+          & (Ex #x. Reveal_Journalist_EAPKE(pk_J_apke_e) @ #x))"
 
 lemma Secrecy_JournalistSubmission:
-  "All id j_apke_pk j_eapke_pk nr s_fetching_pk s_apke_pk m #t.
-        JournalistSubmission(id, j_apke_pk, j_eapke_pk, nr, s_apke_pk, s_fetching_pk, m) @ #t
+  "All id pk_J_apke pk_J_apke_e nr pk_S_fetch pk_S_apke m #t.
+        JournalistSubmission(id, pk_J_apke, pk_J_apke_e, nr, pk_S_apke, pk_S_fetch, m) @ #t
     ==>   (not Ex #x. K(m) @ #x)
-        | (not Ex #x. Source(s_apke_pk) @ #x)
-        | ( Ex #x. Reveal_Source_APKE(s_apke_pk) @ #x
+        | (not Ex #x. Source(pk_S_apke) @ #x)
+        | ( Ex #x. Reveal_Source_APKE(pk_S_apke) @ #x
             & ( #x < #t
               | (Ex #x #y. Fetched(id) @ #x
-                  & Reveal_Source_Fetching(s_fetching_pk) @ #y & #y < #x)
-              | (Ex #x. Reveal_Journalist_EAPKE(j_eapke_pk) @ #x & #x < #t)
+                  & Reveal_Source_Fetching(pk_S_fetch) @ #y & #y < #x)
+              | (Ex #x. Reveal_Journalist_EAPKE(pk_J_apke_e) @ #x & #x < #t)
               | (Ex #x. SecureDropInstanceReadAccess(nr) @ #x)
               | (Ex #x. SecureDropInstanceCompromise(nr) @ #x)))"
 
