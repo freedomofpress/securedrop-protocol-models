@@ -26,7 +26,7 @@ rule Register_Newsroom_Key[color=#ffee00]:
   let public_key = pk(~ltk) in
   [ Fr(~ltk) ]
   --[ PrePQAttack()
-    , OnlyOnce($NR)
+    , OnlyOnce(<'nr', $NR>)
     , IsNewsroomKey($NR, ~ltk)
     , Honest(public_key) ]->
   [ !SecureDropInstance($NR)
@@ -168,7 +168,7 @@ rule Journalist_Enrollment[color=#ffee00]:
     , IsJournalistFetchingKey(~j_fetching_sk, j_fetching_pk)
     , IsJournalistSIGKey($NR, ~j_sig_sk)
     , IsJournalistAPKEKey(~j_apke_sk)
-    , OnlyOnce($J)
+    , OnlyOnce(<'j', $J>)
     , PrePQAttack() ]->
   [ Out(<j_sig_pk, j_fetching_pk, j_apke_pk, sig_j_sig_pk, sig_j_ltk>)
   , !Journalist_Enrolled($NR, $J)
