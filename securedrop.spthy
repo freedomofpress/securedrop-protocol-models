@@ -46,12 +46,18 @@ lemma Easy_NewsroomKeySecrecy[reuse]:
     ==>   (Ex #x. Reveal_Newsroom_Key(nr) @ #x & #x < #t2)
         | (Ex #x. PQAttack() @ #x & #x < #t2)"
 
+// The specification derives each source key as KDF(mk, label || NR), with
+// mk = BIP39.Entropy(passphrase).  Here the label comes first: a leading
+// constant lets Tamarin tell the three derivations apart as early as possible
+// during unification.  The specification's two SD-APKE labels
+// (`sourceAPKEkey-dh` and `sourceAPKEkey-mlkem`) are one label here, since an
+// SD-APKE key is modeled as one key.
 rule Register_Source_Passphrase[color=#ffee00]:
-  let sk_S_fetch = kdf(<'fetch', ~passphrase, $NR>)
+  let sk_S_fetch = kdf(<'sourcefetchkey', ~passphrase, $NR>)
       pk_S_fetch = 'g'^sk_S_fetch
-      sk_S_pke = kdf(<'pke', ~passphrase, $NR>)
+      sk_S_pke = kdf(<'sourcePKEkey', ~passphrase, $NR>)
       pk_S_pke = pk(sk_S_pke)
-      sk_S_apke = kdf(<'apke', ~passphrase, $NR>)
+      sk_S_apke = kdf(<'sourceAPKEkey', ~passphrase, $NR>)
       pk_S_apke = pk(sk_S_apke)
   in
   [ Fr(~passphrase)
@@ -70,14 +76,14 @@ rule Register_Source_Passphrase[color=#ffee00]:
   [ !LongTerm_Source_Key($NR, sk_S_fetch, sk_S_pke, sk_S_apke)
   , !Passphrase(pk_S_apke, ~passphrase)
   , !NonPQSecKey(sk_S_fetch)
-  , Out(<pk_S_fetch, pk_S_pke, pk_S_apke>) ]
+  , Out(<pk_S_apke, pk_S_pke, pk_S_fetch>) ]
 
 rule Reveal_Source_Passphrase[color=#ff6961]:
-  let sk_S_fetch = kdf(<'fetch', ~passphrase, $NR>)
+  let sk_S_fetch = kdf(<'sourcefetchkey', ~passphrase, $NR>)
     pk_S_fetch = 'g'^sk_S_fetch
-    sk_S_pke = kdf(<'pke', ~passphrase, $NR>)
+    sk_S_pke = kdf(<'sourcePKEkey', ~passphrase, $NR>)
     pk_S_pke = pk(sk_S_pke)
-    sk_S_apke = kdf(<'apke', ~passphrase, $NR>)
+    sk_S_apke = kdf(<'sourceAPKEkey', ~passphrase, $NR>)
     pk_S_apke = pk(sk_S_apke)
   in
   [ !Passphrase(pk_S_apke, ~passphrase) ]
@@ -155,7 +161,7 @@ rule Journalist_Enrollment[color=#ffee00]:
       pk_J_fetch = 'g'^~sk_J_fetch
       pk_J_apke = pk(~sk_J_apke)
       sigma_NR_J = sign(<'nr-sig', vk_J_sig>, ~sk_NR_sig)
-      sigma_J = sign(<'j-sig-ltk', pk_J_fetch, pk_J_apke>, ~sk_J_sig)
+      sigma_J = sign(<'j-sig-ltk', pk_J_apke, pk_J_fetch>, ~sk_J_sig)
   in
   [ !LongTerm_Newsroom_Key($NR, ~sk_NR_sig)
   , Fr(~sk_J_sig)
@@ -217,7 +223,7 @@ lemma Easy_JournalistAPKEKeySecrecy[reuse]:
 rule Journalist_Register_Epoch_Key[color=#ffee00]:
   let pk_J_pke_e = pk(~sk_J_pke_e)
       pk_J_apke_e = pk(~sk_J_apke_e)
-      sigma_J_i = sign(<'j-sig-stk', pk_J_pke_e, pk_J_apke_e, ~epoch>, ~sk_J_sig)
+      sigma_J_i = sign(<'j-sig-stk', pk_J_apke_e, pk_J_pke_e, ~epoch>, ~sk_J_sig)
   in
   [ !LongTerm_Journalist_SIG_Key($NR, $J, ~sk_J_sig)
   , !Epoch(~epoch)
@@ -229,7 +235,7 @@ rule Journalist_Register_Epoch_Key[color=#ffee00]:
     , IsJournalistEPKEKey(~sk_J_pke_e, ~epoch)
     , IsJournalistEAPKEKey(~sk_J_apke_e, ~epoch)
     , PrePQAttack() ]->
-  [ Out(<pk_J_pke_e, pk_J_apke_e, ~epoch, sigma_J_i>)
+  [ Out(<sigma_J_i, pk_J_apke_e, pk_J_pke_e, ~epoch>)
   , !Journalist_Epoch_Key($J, ~sk_J_pke_e, ~sk_J_apke_e, ~epoch) ]
 
 rule Reveal_Journalist_EPKE[color=#ff6961]:
@@ -272,32 +278,37 @@ lemma Easy_JournalistEAPKEKeySecrecy[reuse]:
 
 // SOURCE MODEL
 // Sending
+//
+// The specification tells message and metadata plaintexts apart by their wire
+// formats (`MessagePlaintext` and `MetadataPlaintext`).  Wire formats are not
+// modeled, so the tags 'message' and 'metadata' stand in for that distinction.
 rule Source_Send[color=#58a820,no_derivcheck]:
   let pk_S_fetch = 'g'^sk_S_fetch
       pk_S_apke = pk(sk_S_apke)
-      pt = <'submission', pk_S_fetch, pk(sk_S_pke), ~m>
+      pt = <'message', pk_S_fetch, pk(sk_S_pke), ~m>
       pk_J_fetch = 'g'^k
       ct_apke = APKE_Enc(sk_S_apke, pk_J_apke_e, pt, $NR, pk_J_fetch)
-      pt_metadata = <'pk', pk_S_apke>
+      pt_metadata = <'metadata', pk_S_apke>
       ct_pke = PKE_Enc(pk_J_pke_e, pt_metadata)
-      Z = pk_J_fetch^~x
+      C_S = <ct_apke, ct_pke>
       X = 'g'^~x
-      envelope = <ct_apke, ct_pke, Z, X>
+      Z = pk_J_fetch^~x
+      envelope = <C_S, X, Z>
   in
   [ !LongTerm_Source_Key($NR, sk_S_fetch, sk_S_pke, sk_S_apke)
   , !Public_Newsroom_Key($NR, vk_NR_sig)
-  , In(<vk_J_sig, pk_J_fetch, pk_J_apke, pk_J_pke_e, pk_J_apke_e, sigma_NR_J, sigma_J, sigma_J_i>)
+  , In(<vk_J_sig, pk_J_fetch, pk_J_apke, sigma_NR_J, sigma_J, sigma_J_i, pk_J_apke_e, pk_J_pke_e>)
   , !Epoch(~epoch)
   , Fr(~sess), Fr(~x), Fr(~m), Fr(~id) ]
   --[ CurrentEpoch(~epoch)
       // check signatures of journalist's long-term signature and short-term encryption keys
     , Eq(verify(sigma_NR_J, <'nr-sig', vk_J_sig>, vk_NR_sig), true)
-    , Eq(verify(sigma_J, <'j-sig-ltk', pk_J_fetch, pk_J_apke>, vk_J_sig), true)
-    , Eq(verify(sigma_J_i, <'j-sig-stk', pk_J_pke_e, pk_J_apke_e, ~epoch>, vk_J_sig), true)
+    , Eq(verify(sigma_J, <'j-sig-ltk', pk_J_apke, pk_J_fetch>, vk_J_sig), true)
+    , Eq(verify(sigma_J_i, <'j-sig-stk', pk_J_apke_e, pk_J_pke_e, ~epoch>, vk_J_sig), true)
       // Actions for Lemmas
     , SourceSubmission(~id, pk_S_fetch, pk_S_apke, pk_J_apke_e, pk_J_fetch, $NR, ~epoch, ~m)
     , SubmissionSource(envelope)
-    , ServerSource(<ct_apke, ct_pke>)
+    , ServerSource(C_S)
     , ClientSession(~sess)
     , SourceSession(~sess)
     , SourceSubmissionFor(~id, pk_J_fetch)
@@ -327,7 +338,7 @@ rule Source_ChallengeResponse[color=#58a820,no_derivcheck]:
       idk = kdf(<$NR, Q^sk_S_fetch>)
   in
   [ SourceQueried($NR, ~sess, sk_S_fetch)
-  , Client_In(~sess, $NR, <Q, senc(id, idk)>) ]
+  , Client_In(~sess, $NR, <senc(id, idk), Q>) ]
   --[ PrePQAttack()
     , ClientSession(~sess)
     , SourceSession(~sess) ]->
@@ -335,8 +346,8 @@ rule Source_ChallengeResponse[color=#58a820,no_derivcheck]:
   , SourceResponded($NR, ~sess) ]
 
 rule Source_Recv[color=#58a820]:
-  let pt = <'submission', m>
-      pt_metadata = <'pk', pk_J_apke>
+  let pt = <'message', m>
+      pt_metadata = <'metadata', pk_J_apke>
   in
   [ SourceResponded($NR, ~sess)
   , Client_In(~sess, $NR, <ct_apke, ct_pke>)
@@ -347,7 +358,7 @@ rule Source_Recv[color=#58a820]:
   --[ APKE_Dec(ct_apke, pk_J_apke, sk_S_apke, $NR, 'g'^sk_S_fetch, pt)
     , PKE_Dec(ct_pke, sk_S_pke, pt_metadata)
     , Eq(verify(sigma_NR_J, <'nr-sig', vk_J_sig>, vk_NR_sig), true)
-    , Eq(verify(sigma_J, <'j-sig-ltk', pk_J_fetch, pk_J_apke>, vk_J_sig), true)
+    , Eq(verify(sigma_J, <'j-sig-ltk', pk_J_apke, pk_J_fetch>, vk_J_sig), true)
       // Actions for Lemmas
     , Source_Received(pk(sk_S_apke), 'g'^sk_S_fetch, pk_J_apke, $NR, m)
     , PrePQAttack()
@@ -375,7 +386,7 @@ rule Journalist_ChallengeResponse[color=#0a0aff,no_derivcheck]:
   in
   [ JournalistQueried($J, $NR, ~sess)
   , !LongTerm_Journalist_FETCHING_Key($J, ~sk_J_fetch)
-  , Client_In(~sess, $NR, <Q, senc(id, idk)>) ]
+  , Client_In(~sess, $NR, <senc(id, idk), Q>) ]
   --[ PrePQAttack()
     , ClientSession(~sess)
     , JournalistSession(~sess) ]->
@@ -385,8 +396,8 @@ rule Journalist_ChallengeResponse[color=#0a0aff,no_derivcheck]:
 rule Journalist_Recv[color=#0a0aff,no_derivcheck]:
   let pk_S_fetch = 'g'^k
       pk_J_apke_e = pk(~sk_J_apke_e)
-      pt = <'submission', pk_S_fetch, pk_S_pke, m>
-      pt_metadata = <'pk', pk_S_apke>
+      pt = <'message', pk_S_fetch, pk_S_pke, m>
+      pt_metadata = <'metadata', pk_S_apke>
   in
   [ JournalistResponded($J, $NR, ~sess)
   , !LongTerm_Journalist_SIG_Key($NR, $J, ~sk_J_sig)
@@ -429,13 +440,14 @@ restriction EpochKeysAvailable:
 rule Journalist_Send[color=#0a0aff]:
   let pk_J_apke = pk(~sk_J_apke)
       vk_J_sig = pk(~sk_J_sig)
-      pt = <'submission', ~m>
+      pt = <'message', ~m>
       ct_apke = APKE_Enc(~sk_J_apke, pk_S_apke, pt, $NR, pk_S_fetch)
-      pt_metadata = <'pk', pk_J_apke>
+      pt_metadata = <'metadata', pk_J_apke>
       ct_pke = PKE_Enc(pk_S_pke, pt_metadata)
-      Z = pk_S_fetch^~x
+      C_S = <ct_apke, ct_pke>
       X = 'g'^~x
-      envelope = <ct_apke, ct_pke, Z, X>
+      Z = pk_S_fetch^~x
+      envelope = <C_S, X, Z>
   in
   [ Journalist_Recv($J, pk_J_apke_e, pk_S_fetch, pk_S_pke, pk_S_apke)
   , !Journalist_Enrolled($NR, $J)
@@ -443,8 +455,8 @@ rule Journalist_Send[color=#0a0aff]:
   , !LongTerm_Journalist_SIG_Key($NR, $J, ~sk_J_sig)
   , !LongTerm_Journalist_FETCHING_Key($J, ~sk_J_fetch)
   , Fr(~sess), Fr(~m), Fr(~x), Fr(~id) ]
-  --[ SubmissionSource(<ct_apke, ct_pke, Z, X>)
-    , ServerSource(<ct_apke, ct_pke>)
+  --[ SubmissionSource(envelope)
+    , ServerSource(C_S)
       // Actions for Lemmas
     , JournalistSubmission(~id, pk_J_apke, pk_J_apke_e, $NR, pk_S_apke, pk_S_fetch, ~m)
     , ClientSession(~sess)
@@ -464,21 +476,26 @@ rule Journalist_Send[color=#0a0aff]:
 rule ServerChallenge[color=#c24bb8,no_derivcheck]:
   let X = 'g'^k1
       Z = 'g'^k2
-      envelope = <ct_apke, ct_pke, Z, X>
+      C_S = <ct_apke, ct_pke>
+      envelope = <C_S, X, Z>
       Q = X^~r
+      // The specification has KDF(Z^r, NR).  Here $NR comes first: a leading
+      // public name lets Tamarin tell challenge keys apart by newsroom before
+      // it has to reason about the Diffie-Hellman term.  Likewise in
+      // Source_ChallengeResponse and Journalist_ChallengeResponse.
       idk = kdf(<$NR, Z^~r>)
       eid = senc(~id, idk)
   in
   [ Server_In(~sess, $NR, 'request')
   , !Submission($NR, ~id, envelope)
   , Fr(~r) ]
-  --[ ServerSource(<Q, eid>)
+  --[ ServerSource(<eid, Q>)
     , ClientSource(~id)
     , FetchStart(~id, $NR, Z^~r)
     , ClassicSecret(~r)
     , IsSubmission(~id, envelope)
     , PrePQAttack() ]->
-  [ Server_Out(~sess, $NR, <Q, eid>)
+  [ Server_Out(~sess, $NR, <eid, Q>)
   , !NonPQSecKey(~r)
   , Challenged($NR, ~sess, ~id, ct_apke, ct_pke) ]
 

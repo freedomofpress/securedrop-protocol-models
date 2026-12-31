@@ -63,7 +63,7 @@ elif argv[1] == 'Auto_FetchingSharedSecretSecrecySourceSubmission':
     '!KU( ~x',
     '!KU( ~sk_NR_sig',
     re.compile(r'!Submission\(.+\) ▶. #t1'),
-    '!KU( sign(<\'j-sig-ltk\', pk_J_fetch, pk_J_apke>, ~',
+    '!KU( sign(<\'j-sig-ltk\', pk_J_apke, pk_J_fetch>, ~',
     '!KU( sign(<\'nr-sig\',',
     re_fetching_shared_secret,
     'splitEqs(4)',
@@ -72,7 +72,7 @@ elif argv[1] == 'Auto_FetchingSharedSecretSecrecyJournalistSubmission':
   match = matchAgainstList([
     re_illegal_submission,
     re.compile(r'∃.+Reveal'),
-    re.compile(r"!KU\( 'g'\^\(~r\*~x\*kdf\(<'fetch', ~passphrase, \$NR(\.\d+)?>\)\) \) @ #t5"),
+    re.compile(r"!KU\( 'g'\^\(~r\*~x\*kdf\(<'sourcefetchkey', ~passphrase, \$NR(\.\d+)?>\)\) \) @ #t5"),
     'splitEqs(4)',
   ], lines)
 elif argv[1] == 'Auto_FetchingChallengeSecrecy':
