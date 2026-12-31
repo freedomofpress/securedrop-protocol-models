@@ -320,25 +320,25 @@ rule Source_Query[color=#58a820]:
     , ClientSession(~sess)
     , SourceSession(~sess) ]->
   [ Client_Out(~sess, $NR, 'request')
-  , SourceQueried($S, $NR, ~sess, s_fetching_sk) ]
+  , SourceQueried($NR, ~sess, s_fetching_sk) ]
 
 rule Source_ChallengeResponse[color=#58a820,no_derivcheck]:
   let challenge_pc = 'g'^k
       challenge_key = kdf(<$NR, challenge_pc^s_fetching_sk>)
   in
-  [ SourceQueried($S, $NR, ~sess, s_fetching_sk)
+  [ SourceQueried($NR, ~sess, s_fetching_sk)
   , Client_In(~sess, $NR, <challenge_pc, senc(id, challenge_key)>) ]
   --[ PrePQAttack()
     , ClientSession(~sess)
     , SourceSession(~sess) ]->
   [ Client_Out(~sess, $NR, id)
-  , SourceResponded($S, $NR, ~sess) ]
+  , SourceResponded($NR, ~sess) ]
 
 rule Source_Recv[color=#58a820]:
   let pt1 = <'submission', m>
       pt2 = <'pk', j_apke_pk>
   in
-  [ SourceResponded($S, $NR, ~sess)
+  [ SourceResponded($NR, ~sess)
   , Client_In(~sess, $NR, <ct1, ct2>)
   , In(<j_sig_pk, j_fetching_pk, j_apke_pk, sig_j_sig_pk, sig_j_ltk>)
   , !APKE_MessageSpace(pt1), !PKE_MessageSpace(pt2)
