@@ -21,9 +21,11 @@
 
 set -euo pipefail
 
-PREFIXES=(Agreement_ Auto_ Easy_ Executability Secrecy_)
+# One proof file per array task.  Override to split a group into smaller jobs,
+# e.g. one lemma each: --array=0-1 --export=ALL,...,PREFIXES="Secrecy_SourceSubmission Secrecy_JournalistSubmission"
+read -r -a PREFIXES <<< "${PREFIXES:-Agreement_ Auto_ Easy_ Executability Secrecy_}"
 PREFIX="${PREFIXES[$SLURM_ARRAY_TASK_ID]}"
 
 cd "$(git -C "$SLURM_SUBMIT_DIR" rev-parse --show-toplevel)"
 echo "Constructing proof/${PREFIX}.spthy on $(hostname) with ${SLURM_CPUS_PER_TASK} threads"
-exec hpc/run.sh N_THREADS="${SLURM_CPUS_PER_TASK}" -B "proof/${PREFIX}.spthy"
+exec hpc/run.sh N_THREADS="${SLURM_CPUS_PER_TASK}" RTS_OPTS="${RTS_OPTS:-}" -B "proof/${PREFIX}.spthy"

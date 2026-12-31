@@ -7,6 +7,21 @@ The GUI can be started on your local machine with the command `make interactive`
 
 [SecureDrop Protocol]: https://github.com/freedomofpress/securedrop-protocol
 
+## Limitations
+
+The model lacks the following features of the protocol as currently [specified][specification]:
+
+[specification]: https://github.com/freedomofpress/securedrop-protocol/blob/main/docs/protocol.md
+
+- Endorsement of an instance by FPF
+- Messaging between a source and a roster of multiple journalists
+  - Roster availability and entry status
+- For epoch-based keys:
+  - Pre-provisioning of future key bundles
+  - Fixed-duration key retention
+  - Clock-skew tolerance
+- Rotation of long-term keys (journalists', newsrooms', FPF's)
+- Fuzzy expiration of messages
 
 ## Setup
 
@@ -27,7 +42,7 @@ docker run --rm --volume "$PWD:/workspace" tamarin --version
 
 | File | Description |
 |------|-------------|
-| `parts/` | Models for cryptographic primitives and the secure channel. |
+| `parts/` | Models for cryptographic primitives, the secure channel, and the epoch clock. |
 | `proof/*` | Proofs for each lemma that has a prefix matching the respective file name.
 | `oracle.py` | Custom heuristics for proof search.  You may need to make this executable with `chmod +x oracle.py`. |
 | `securedrop.spthy` | Protocol model file. |

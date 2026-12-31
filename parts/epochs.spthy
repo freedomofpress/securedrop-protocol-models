@@ -1,0 +1,47 @@
+// Key Epochs
+//
+// The global key epoch has two representations, both of which treat `epoch` as
+// an opaque public value.
+//
+// Epoch-transition rules consume EpochState(~prev) and emit fresh
+// EpochState(~next), so that there's only one current epoch at any given time,
+// as well as persistent !Epoch(~next), for use by other rules.
+//
+// Epoch-dependent rules premise on !Epoch(epoch) and use CurrentEpoch(epoch),
+// such that:
+
+// An epoch `epoch` is the current epoch if it hasn't ended yet.  (By
+// !Epoch(epoch) below, it must have started already.)
+restriction IsCurrentEpoch:
+  "All epoch #t1 #t2.
+      CurrentEpoch(epoch) @ #t1
+    & EpochEnded(epoch) @ #t2
+  ==> #t1 < #t2"
+
+// The first epoch must be initialized.
+rule First_Epoch:
+  [ Fr(~first) ]
+  --[ EpochInit(~first)
+    , EpochStarted(~first) ]->
+  [ Out(~first)
+  , EpochState(~first)
+  , !Epoch(~first) ]
+
+// There can be at most one first epoch.  Any trace with EpochInit(epoch)
+// actions that diverge in either time-point or `epoch` values is discarded.
+restriction SingleEpochInit:
+  "All e1 e2 #t1 #t2.
+    EpochInit(e1) @ #t1
+  & EpochInit(e2) @ #t2
+==> #t1 = #t2
+  & e1 = e2"
+
+// On subsequent transitions, the previous epoch ends and the next epoch starts.
+rule Next_Epoch:
+  [ EpochState(~prev)
+  , Fr(~next) ]
+  --[ EpochEnded(~prev)
+    , EpochStarted(~next) ]->
+  [ Out(~next)
+  , EpochState(~next)
+  , !Epoch(~next) ]

@@ -19,6 +19,8 @@ equations:
 
 heuristic: o "./oracle.py"
 
+/* looping facts with injective instances: EpochState/1 */
+
 rule (modulo E) APKE_MessageSpaceAdversary:
    [ In( m ) ] --[ AdversaryActivity( ) ]-> [ !APKE_MessageSpace( m ) ]
 
@@ -188,6 +190,47 @@ rule (modulo E) ServerAdversaryToClient[color=#ff6961]:
   --[ AdversaryActivity( ) ]->
    [ !Server( ~sess, $Server, m ) ]
 
+  /* has exactly the trivial AC variant */
+
+restriction IsCurrentEpoch:
+  "∀ epoch #t1 #t2.
+    ((CurrentEpoch( epoch ) @ #t1) ∧ (EpochEnded( epoch ) @ #t2)) ⇒
+    (#t1 < #t2)"
+  // safety formula
+
+  /*
+  expanded formula:
+  "∀ epoch #t1 #t2.
+    ((CurrentEpoch( epoch ) @ #t1) ∧ (EpochEnded( epoch ) @ #t2)) ⇒
+    (#t1 < #t2)"
+  */
+
+rule (modulo E) First_Epoch:
+   [ Fr( ~first ) ]
+  --[ EpochInit( ~first ), EpochStarted( ~first ) ]->
+   [ Out( ~first ), EpochState( ~first ), !Epoch( ~first ) ]
+
+  /* has exactly the trivial AC variant */
+
+restriction SingleEpochInit:
+  "∀ e1 e2 #t1 #t2.
+    ((EpochInit( e1 ) @ #t1) ∧ (EpochInit( e2 ) @ #t2)) ⇒
+    ((#t1 = #t2) ∧ (e1 = e2))"
+  // safety formula
+
+  /*
+  expanded formula:
+  "∀ e1 e2 #t1 #t2.
+    ((EpochInit( e1 ) @ #t1) ∧ (EpochInit( e2 ) @ #t2)) ⇒
+    ((#t1 = #t2) ∧ (e1 = e2))"
+  */
+
+rule (modulo E) Next_Epoch:
+   [ EpochState( ~prev ), Fr( ~next ) ]
+  --[ EpochEnded( ~prev ), EpochStarted( ~next ) ]->
+   [ Out( ~next ), EpochState( ~next ), !Epoch( ~next ) ]
+
+  // loop breaker: [0]
   /* has exactly the trivial AC variant */
 
 rule (modulo E) PQAttackerStart[color=#ff6961]:
@@ -384,6 +427,50 @@ guarded formula characterizing all counter-examples:
 */
 by sorry
 
+lemma Executability_EpochTransitions:
+  exists-trace
+  "∃ e1 e2 #t1 #t2 #t3.
+    (((((EpochInit( e1 ) @ #t1) ∧ (EpochEnded( e1 ) @ #t2)) ∧
+       (EpochStarted( e2 ) @ #t2)) ∧
+      (#t1 < #t2)) ∧
+     (EpochEnded( e2 ) @ #t3)) ∧
+    (#t2 < #t3)"
+/*
+guarded formula characterizing all satisfying traces:
+"∃ e1 e2 #t1 #t2 #t3.
+  (EpochInit( e1 ) @ #t1) ∧
+  (EpochEnded( e1 ) @ #t2) ∧
+  (EpochStarted( e2 ) @ #t2) ∧
+  (EpochEnded( e2 ) @ #t3)
+ ∧
+  (#t1 < #t2) ∧ (#t2 < #t3)"
+*/
+simplify
+solve( EpochStarted( ~prev ) @ #t2 )
+  case Next_Epoch
+  solve( EpochState( ~first ) ▶₀ #t2 )
+    case First_Epoch
+    solve( EpochState( ~next ) ▶₀ #t3 )
+      case Next_Epoch
+      SOLVED // trace found
+    qed
+  qed
+qed
+
+lemma Easy_CurrentEpochStarted:
+  all-traces
+  "∀ epoch #t1.
+    (CurrentEpoch( epoch ) @ #t1) ⇒
+    (∃ #t0. (EpochStarted( epoch ) @ #t0) ∧ (#t0 < #t1))"
+/*
+guarded formula characterizing all counter-examples:
+"∃ epoch #t1.
+  (CurrentEpoch( epoch ) @ #t1)
+ ∧
+  ∀ #t0. (EpochStarted( epoch ) @ #t0) ⇒ ¬(#t0 < #t1)"
+*/
+by sorry
+
 rule (modulo E) Journalist_Enrollment[color=#ffee00]:
    [
    !LongTerm_Newsroom_Key( $NR, ~nr_sk ), Fr( ~j_sig_sk ),
@@ -480,68 +567,99 @@ guarded formula characterizing all counter-examples:
 */
 by sorry
 
-rule (modulo E) Journalist_Register_Ephemeral_Key[color=#ffee00]:
+rule (modulo E) Journalist_Register_Epoch_Key[color=#ffee00]:
    [
-   !LongTerm_Journalist_SIG_Key( $NR, $J, ~j_sig_sk ), Fr( ~j_epke_sk ),
-   Fr( ~j_eapke_sk )
+   !LongTerm_Journalist_SIG_Key( $NR, $J, ~j_sig_sk ), !Epoch( ~epoch ),
+   Fr( ~j_epke_sk ), Fr( ~j_eapke_sk )
    ]
   --[
   Honest( pk(~j_epke_sk) ), Honest( pk(~j_eapke_sk) ),
-  IsJournalistEPKEKey( ~j_epke_sk ), IsJournalistEAPKEKey( ~j_eapke_sk ),
-  PrePQAttack( )
+  CurrentEpoch( ~epoch ), IsJournalistEPKEKey( ~j_epke_sk, ~epoch ),
+  IsJournalistEAPKEKey( ~j_eapke_sk, ~epoch ), PrePQAttack( )
   ]->
    [
-   Out( <pk(~j_epke_sk), pk(~j_eapke_sk), 
-         sign(<'j-sig-eph', pk(~j_epke_sk), pk(~j_eapke_sk)>, ~j_sig_sk)>
+   Out( <pk(~j_epke_sk), pk(~j_eapke_sk), ~epoch, 
+         sign(<'j-sig-stk', pk(~j_epke_sk), pk(~j_eapke_sk), ~epoch>, ~j_sig_sk)>
    ),
-   Journalist_Ephemeral_Key( $J, ~j_epke_sk, ~j_eapke_sk ),
-   !Journalist_Ephemeral_Key_Reveal( $J, ~j_epke_sk, ~j_eapke_sk ),
+   !Journalist_Epoch_Key( $J, ~j_epke_sk, ~j_eapke_sk, ~epoch ),
    !NonPQSecKey( ~j_epke_sk )
    ]
 
   /* has exactly the trivial AC variant */
 
 rule (modulo E) Reveal_Journalist_EPKE[color=#ff6961]:
-   [ !Journalist_Ephemeral_Key_Reveal( $J, ~j_epke_sk, ~j_eapke_sk ) ]
-  --[ Reveal_Journalist_EPKE( pk(~j_epke_sk) ), AdversaryActivity( ) ]->
+   [ !Journalist_Epoch_Key( $J, ~j_epke_sk, ~j_eapke_sk, ~epoch ) ]
+  --[
+  Reveal_Journalist_EPKE( pk(~j_epke_sk) ),
+  JournalistEpochKeysAccessed( ~j_epke_sk, ~j_eapke_sk, ~epoch ),
+  AdversaryActivity( )
+  ]->
    [ Out( ~j_epke_sk ) ]
 
   /* has exactly the trivial AC variant */
 
 rule (modulo E) Reveal_Journalist_EAPKE[color=#ff6961]:
-   [ !Journalist_Ephemeral_Key_Reveal( $J, ~j_epke_sk, ~j_eapke_sk ) ]
-  --[ Reveal_Journalist_EAPKE( pk(~j_eapke_sk) ), AdversaryActivity( ) ]->
+   [ !Journalist_Epoch_Key( $J, ~j_epke_sk, ~j_eapke_sk, ~epoch ) ]
+  --[
+  Reveal_Journalist_EAPKE( pk(~j_eapke_sk) ),
+  JournalistEpochKeysAccessed( ~j_epke_sk, ~j_eapke_sk, ~epoch ),
+  AdversaryActivity( )
+  ]->
    [ Out( ~j_eapke_sk ) ]
 
   /* has exactly the trivial AC variant */
 
 lemma Easy_JournalistEPKEKeySecrecy [reuse]:
   all-traces
-  "∀ k #t1 #t2.
-    ((IsJournalistEPKEKey( k ) @ #t1) ∧ (!KU( k ) @ #t2)) ⇒
-    ((∃ #x. (Reveal_Journalist_EPKE( pk(k) ) @ #x) ∧ (#x < #t2)) ∨
+  "∀ epke_sk epoch #t1 #t2.
+    ((IsJournalistEPKEKey( epke_sk, epoch ) @ #t1) ∧
+     (!KU( epke_sk ) @ #t2)) ⇒
+    ((∃ #x.
+       ((Reveal_Journalist_EPKE( pk(epke_sk) ) @ #x) ∧ (#x < #t2)) ∧
+       (∀ eapke_sk #d.
+         (JournalistEpochKeysDeleted( epke_sk, eapke_sk, epoch ) @ #d) ⇒
+         (#x < #d))) ∨
      (∃ #x. (PQAttack( ) @ #x) ∧ (#x < #t2)))"
 /*
 guarded formula characterizing all counter-examples:
-"∃ k #t1 #t2.
-  (IsJournalistEPKEKey( k ) @ #t1) ∧ (!KU( k ) @ #t2)
+"∃ epke_sk epoch #t1 #t2.
+  (IsJournalistEPKEKey( epke_sk, epoch ) @ #t1) ∧ (!KU( epke_sk ) @ #t2)
  ∧
-  (∀ #x. (Reveal_Journalist_EPKE( pk(k) ) @ #x) ⇒ ¬(#x < #t2)) ∧
+  (∀ #x.
+    (Reveal_Journalist_EPKE( pk(epke_sk) ) @ #x)
+   ⇒
+    ((¬(#x < #t2)) ∨
+     (∃ eapke_sk #d.
+       (JournalistEpochKeysDeleted( epke_sk, eapke_sk, epoch ) @ #d)
+      ∧
+       ¬(#x < #d)))) ∧
   (∀ #x. (PQAttack( ) @ #x) ⇒ ¬(#x < #t2))"
 */
 by sorry
 
 lemma Easy_JournalistEAPKEKeySecrecy [reuse]:
   all-traces
-  "∀ k #t1 #t2.
-    ((IsJournalistEAPKEKey( k ) @ #t1) ∧ (!KU( k ) @ #t2)) ⇒
-    (∃ #x. (Reveal_Journalist_EAPKE( pk(k) ) @ #x) ∧ (#x < #t2))"
+  "∀ eapke_sk epoch #t1 #t2.
+    ((IsJournalistEAPKEKey( eapke_sk, epoch ) @ #t1) ∧
+     (!KU( eapke_sk ) @ #t2)) ⇒
+    (∃ #x.
+      ((Reveal_Journalist_EAPKE( pk(eapke_sk) ) @ #x) ∧ (#x < #t2)) ∧
+      (∀ epke_sk #d.
+        (JournalistEpochKeysDeleted( epke_sk, eapke_sk, epoch ) @ #d) ⇒
+        (#x < #d)))"
 /*
 guarded formula characterizing all counter-examples:
-"∃ k #t1 #t2.
-  (IsJournalistEAPKEKey( k ) @ #t1) ∧ (!KU( k ) @ #t2)
+"∃ eapke_sk epoch #t1 #t2.
+  (IsJournalistEAPKEKey( eapke_sk, epoch ) @ #t1) ∧ (!KU( eapke_sk ) @ #t2)
  ∧
-  ∀ #x. (Reveal_Journalist_EAPKE( pk(k) ) @ #x) ⇒ ¬(#x < #t2)"
+  ∀ #x.
+   (Reveal_Journalist_EAPKE( pk(eapke_sk) ) @ #x)
+  ⇒
+   ((¬(#x < #t2)) ∨
+    (∃ epke_sk #d.
+      (JournalistEpochKeysDeleted( epke_sk, eapke_sk, epoch ) @ #d)
+     ∧
+      ¬(#x < #d)))"
 */
 by sorry
 
@@ -550,18 +668,20 @@ rule (modulo E) Source_Send[color=#58a820, no_derivcheck]:
    !LongTerm_Source_Key( s_fetching_sk, s_pke_sk, s_apke_sk ),
    !Public_Newsroom_Key( $NR, nr_pk ),
    In( <j_sig_pk, 'g'^k, j_apke_pk, j_epke_pk, j_eapke_pk, sig_j_sig_pk, 
-        sig_j_ltk, sig_j_eph>
+        sig_j_ltk, sig_j_stk>
    ),
-   Fr( ~sess ), Fr( ~x ), Fr( ~msg ), Fr( ~id )
+   !Epoch( ~epoch ), Fr( ~sess ), Fr( ~x ), Fr( ~msg ), Fr( ~id )
    ]
   --[
+  CurrentEpoch( ~epoch ),
   Eq( verify(sig_j_sig_pk, <'nr-sig', j_sig_pk>, nr_pk), true ),
   Eq( verify(sig_j_ltk, <'j-sig-ltk', 'g'^k, j_apke_pk>, j_sig_pk), true ),
-  Eq( verify(sig_j_eph, <'j-sig-eph', j_epke_pk, j_eapke_pk>, j_sig_pk),
+  Eq( verify(sig_j_stk, <'j-sig-stk', j_epke_pk, j_eapke_pk, ~epoch>,
+             j_sig_pk),
       true
   ),
   SourceSubmission( ~id, 'g'^s_fetching_sk, pk(s_apke_sk), j_eapke_pk,
-                    'g'^k, $NR, ~msg
+                    'g'^k, $NR, ~epoch, ~msg
   ),
   SubmissionSource( <
                      APKE_Enc(s_apke_sk, j_eapke_pk,
@@ -602,13 +722,16 @@ rule (modulo E) Source_Send[color=#58a820, no_derivcheck]:
      !LongTerm_Source_Key( s_fetching_sk, s_pke_sk, s_apke_sk ),
      !Public_Newsroom_Key( $NR, nr_pk ),
      In( <j_sig_pk, z, j_apke_pk, j_epke_pk, j_eapke_pk, sig_j_sig_pk, 
-          sig_j_ltk, sig_j_eph>
+          sig_j_ltk, sig_j_stk>
      ),
-     Fr( ~sess ), Fr( ~x ), Fr( ~msg ), Fr( ~id )
+     !Epoch( ~epoch ), Fr( ~sess ), Fr( ~x ), Fr( ~msg ), Fr( ~id )
      ]
     --[
-    Eq( z.2, true ), Eq( z.3, true ), Eq( z.4, true ),
-    SourceSubmission( ~id, z.1, pk(s_apke_sk), j_eapke_pk, z, $NR, ~msg ),
+    CurrentEpoch( ~epoch ), Eq( z.2, true ), Eq( z.3, true ),
+    Eq( z.4, true ),
+    SourceSubmission( ~id, z.1, pk(s_apke_sk), j_eapke_pk, z, $NR, ~epoch,
+                      ~msg
+    ),
     SubmissionSource( <
                        APKE_Enc(s_apke_sk, j_eapke_pk, <'submission', z.1, pk(s_pke_sk), ~msg>,
                                 $NR, z), 
@@ -641,836 +764,900 @@ rule (modulo E) Source_Send[color=#58a820, no_derivcheck]:
      !PKE_MessageSpace( <'pk', pk(s_apke_sk)> ), !NonPQSecKey( ~x )
      ]
     variants (modulo AC)
-     1. ~x    = ~x.42
+     1. ~epoch
+              = ~epoch.47
+        ~x    = ~x.51
         j_apke_pk
-              = j_apke_pk.43
+              = j_apke_pk.52
         j_eapke_pk
-              = j_eapke_pk.44
+              = j_eapke_pk.53
         j_epke_pk
-              = j_epke_pk.45
+              = j_epke_pk.54
         j_sig_pk
-              = j_sig_pk.46
-        nr_pk = nr_pk.48
+              = j_sig_pk.55
+        nr_pk = nr_pk.57
         s_fetching_sk
-              = s_fetching_sk.50
-        sig_j_eph
-              = sig_j_eph.52
+              = s_fetching_sk.59
         sig_j_ltk
-              = sig_j_ltk.53
+              = sig_j_ltk.61
         sig_j_sig_pk
-              = sig_j_sig_pk.54
+              = sig_j_sig_pk.62
+        sig_j_stk
+              = sig_j_stk.63
         z     = 'g'
-        x.1   = ~x.42
-        z.1   = 'g'^s_fetching_sk.50
-        z.2   = verify(sig_j_sig_pk.54, <'nr-sig', j_sig_pk.46>, nr_pk.48)
-        z.3   = verify(sig_j_ltk.53, <'j-sig-ltk', 'g', j_apke_pk.43>,
-                       j_sig_pk.46)
-        z.4   = verify(sig_j_eph.52, <'j-sig-eph', j_epke_pk.45, j_eapke_pk.44>,
-                       j_sig_pk.46)
+        x.1   = ~x.51
+        z.1   = 'g'^s_fetching_sk.59
+        z.2   = verify(sig_j_sig_pk.62, <'nr-sig', j_sig_pk.55>, nr_pk.57)
+        z.3   = verify(sig_j_ltk.61, <'j-sig-ltk', 'g', j_apke_pk.52>,
+                       j_sig_pk.55)
+        z.4   = verify(sig_j_stk.63,
+                       <'j-sig-stk', j_epke_pk.54, j_eapke_pk.53, ~epoch.47>, j_sig_pk.55)
     
-     2. ~x    = ~x.42
+     2. ~epoch
+              = ~epoch.47
+        ~x    = ~x.51
         j_apke_pk
-              = j_apke_pk.43
+              = j_apke_pk.52
         j_eapke_pk
-              = j_eapke_pk.44
+              = j_eapke_pk.53
         j_epke_pk
-              = j_epke_pk.45
+              = j_epke_pk.54
         j_sig_pk
-              = j_sig_pk.46
-        nr_pk = nr_pk.48
+              = j_sig_pk.55
+        nr_pk = nr_pk.57
         s_fetching_sk
               = one
-        sig_j_eph
-              = sig_j_eph.52
         sig_j_ltk
-              = sig_j_ltk.53
+              = sig_j_ltk.61
         sig_j_sig_pk
-              = sig_j_sig_pk.54
+              = sig_j_sig_pk.62
+        sig_j_stk
+              = sig_j_stk.63
         z     = 'g'
-        x.1   = ~x.42
+        x.1   = ~x.51
         z.1   = 'g'
-        z.2   = verify(sig_j_sig_pk.54, <'nr-sig', j_sig_pk.46>, nr_pk.48)
-        z.3   = verify(sig_j_ltk.53, <'j-sig-ltk', 'g', j_apke_pk.43>,
-                       j_sig_pk.46)
-        z.4   = verify(sig_j_eph.52, <'j-sig-eph', j_epke_pk.45, j_eapke_pk.44>,
-                       j_sig_pk.46)
+        z.2   = verify(sig_j_sig_pk.62, <'nr-sig', j_sig_pk.55>, nr_pk.57)
+        z.3   = verify(sig_j_ltk.61, <'j-sig-ltk', 'g', j_apke_pk.52>,
+                       j_sig_pk.55)
+        z.4   = verify(sig_j_stk.63,
+                       <'j-sig-stk', j_epke_pk.54, j_eapke_pk.53, ~epoch.47>, j_sig_pk.55)
     
-     3. ~x    = ~x.209
+     3. ~epoch
+              = ~epoch.238
+        ~x    = ~x.242
         j_apke_pk
-              = j_apke_pk.210
+              = j_apke_pk.243
         j_eapke_pk
-              = j_eapke_pk.211
+              = j_eapke_pk.244
         j_epke_pk
-              = j_epke_pk.212
+              = j_epke_pk.245
         j_sig_pk
-              = j_sig_pk.213
-        nr_pk = nr_pk.215
+              = j_sig_pk.246
+        nr_pk = nr_pk.248
         s_fetching_sk
-              = s_fetching_sk.217
-        sig_j_eph
-              = sig_j_eph.219
+              = s_fetching_sk.250
         sig_j_ltk
-              = sig_j_ltk.220
+              = sig_j_ltk.252
         sig_j_sig_pk
-              = sig_j_sig_pk.221
-        z     = 'g'^k.412
-        x.1   = (~x.209*k.412)
-        z.1   = 'g'^s_fetching_sk.217
-        z.2   = verify(sig_j_sig_pk.221, <'nr-sig', j_sig_pk.213>, nr_pk.215)
-        z.3   = verify(sig_j_ltk.220, <'j-sig-ltk', 'g'^k.412, j_apke_pk.210>,
-                       j_sig_pk.213)
-        z.4   = verify(sig_j_eph.219,
-                       <'j-sig-eph', j_epke_pk.212, j_eapke_pk.211>, j_sig_pk.213)
+              = sig_j_sig_pk.253
+        sig_j_stk
+              = sig_j_stk.254
+        z     = 'g'^k.473
+        x.1   = (~x.242*k.473)
+        z.1   = 'g'^s_fetching_sk.250
+        z.2   = verify(sig_j_sig_pk.253, <'nr-sig', j_sig_pk.246>, nr_pk.248)
+        z.3   = verify(sig_j_ltk.252, <'j-sig-ltk', 'g'^k.473, j_apke_pk.243>,
+                       j_sig_pk.246)
+        z.4   = verify(sig_j_stk.254,
+                       <'j-sig-stk', j_epke_pk.245, j_eapke_pk.244, ~epoch.238>, j_sig_pk.246)
     
-     4. ~x    = ~x.209
+     4. ~epoch
+              = ~epoch.238
+        ~x    = ~x.242
         j_apke_pk
-              = j_apke_pk.210
+              = j_apke_pk.243
         j_eapke_pk
-              = j_eapke_pk.211
+              = j_eapke_pk.244
         j_epke_pk
-              = j_epke_pk.212
+              = j_epke_pk.245
         j_sig_pk
-              = j_sig_pk.213
-        nr_pk = nr_pk.215
+              = j_sig_pk.246
+        nr_pk = nr_pk.248
         s_fetching_sk
               = one
-        sig_j_eph
-              = sig_j_eph.219
         sig_j_ltk
-              = sig_j_ltk.220
+              = sig_j_ltk.252
         sig_j_sig_pk
-              = sig_j_sig_pk.221
-        z     = 'g'^k.412
-        x.1   = (~x.209*k.412)
+              = sig_j_sig_pk.253
+        sig_j_stk
+              = sig_j_stk.254
+        z     = 'g'^k.473
+        x.1   = (~x.242*k.473)
         z.1   = 'g'
-        z.2   = verify(sig_j_sig_pk.221, <'nr-sig', j_sig_pk.213>, nr_pk.215)
-        z.3   = verify(sig_j_ltk.220, <'j-sig-ltk', 'g'^k.412, j_apke_pk.210>,
-                       j_sig_pk.213)
-        z.4   = verify(sig_j_eph.219,
-                       <'j-sig-eph', j_epke_pk.212, j_eapke_pk.211>, j_sig_pk.213)
+        z.2   = verify(sig_j_sig_pk.253, <'nr-sig', j_sig_pk.246>, nr_pk.248)
+        z.3   = verify(sig_j_ltk.252, <'j-sig-ltk', 'g'^k.473, j_apke_pk.243>,
+                       j_sig_pk.246)
+        z.4   = verify(sig_j_stk.254,
+                       <'j-sig-stk', j_epke_pk.245, j_eapke_pk.244, ~epoch.238>, j_sig_pk.246)
     
-     5. ~x    = ~x.210
+     5. ~epoch
+              = ~epoch.239
+        ~x    = ~x.243
         j_apke_pk
-              = j_apke_pk.211
+              = j_apke_pk.244
         j_eapke_pk
-              = j_eapke_pk.212
+              = j_eapke_pk.245
         j_epke_pk
-              = j_epke_pk.213
+              = j_epke_pk.246
         j_sig_pk
-              = j_sig_pk.214
-        nr_pk = pk(x.414)
+              = j_sig_pk.247
+        nr_pk = pk(x.475)
         s_fetching_sk
-              = s_fetching_sk.218
-        sig_j_eph
-              = sig_j_eph.220
+              = s_fetching_sk.251
         sig_j_ltk
-              = sig_j_ltk.221
+              = sig_j_ltk.253
         sig_j_sig_pk
-              = sign(<'nr-sig', j_sig_pk.214>, x.414)
+              = sign(<'nr-sig', j_sig_pk.247>, x.475)
+        sig_j_stk
+              = sig_j_stk.255
         z     = 'g'
-        x.1   = ~x.210
-        z.1   = 'g'^s_fetching_sk.218
+        x.1   = ~x.243
+        z.1   = 'g'^s_fetching_sk.251
         z.2   = true
-        z.3   = verify(sig_j_ltk.221, <'j-sig-ltk', 'g', j_apke_pk.211>,
-                       j_sig_pk.214)
-        z.4   = verify(sig_j_eph.220,
-                       <'j-sig-eph', j_epke_pk.213, j_eapke_pk.212>, j_sig_pk.214)
+        z.3   = verify(sig_j_ltk.253, <'j-sig-ltk', 'g', j_apke_pk.244>,
+                       j_sig_pk.247)
+        z.4   = verify(sig_j_stk.255,
+                       <'j-sig-stk', j_epke_pk.246, j_eapke_pk.245, ~epoch.239>, j_sig_pk.247)
     
-     6. ~x    = ~x.210
+     6. ~epoch
+              = ~epoch.239
+        ~x    = ~x.243
         j_apke_pk
-              = j_apke_pk.211
+              = j_apke_pk.244
         j_eapke_pk
-              = j_eapke_pk.212
+              = j_eapke_pk.245
         j_epke_pk
-              = j_epke_pk.213
+              = j_epke_pk.246
         j_sig_pk
-              = j_sig_pk.214
-        nr_pk = pk(x.414)
+              = j_sig_pk.247
+        nr_pk = pk(x.475)
         s_fetching_sk
               = one
-        sig_j_eph
-              = sig_j_eph.220
         sig_j_ltk
-              = sig_j_ltk.221
+              = sig_j_ltk.253
         sig_j_sig_pk
-              = sign(<'nr-sig', j_sig_pk.214>, x.414)
+              = sign(<'nr-sig', j_sig_pk.247>, x.475)
+        sig_j_stk
+              = sig_j_stk.255
         z     = 'g'
-        x.1   = ~x.210
-        z.1   = 'g'
-        z.2   = true
-        z.3   = verify(sig_j_ltk.221, <'j-sig-ltk', 'g', j_apke_pk.211>,
-                       j_sig_pk.214)
-        z.4   = verify(sig_j_eph.220,
-                       <'j-sig-eph', j_epke_pk.213, j_eapke_pk.212>, j_sig_pk.214)
-    
-     7. ~x    = ~x.211
-        j_apke_pk
-              = j_apke_pk.212
-        j_eapke_pk
-              = j_eapke_pk.213
-        j_epke_pk
-              = j_epke_pk.214
-        j_sig_pk
-              = pk(x.416)
-        nr_pk = nr_pk.217
-        s_fetching_sk
-              = s_fetching_sk.219
-        sig_j_eph
-              = sign(<'j-sig-eph', j_epke_pk.214, j_eapke_pk.213>, x.416)
-        sig_j_ltk
-              = sig_j_ltk.222
-        sig_j_sig_pk
-              = sig_j_sig_pk.223
-        z     = 'g'
-        x.1   = ~x.211
-        z.1   = 'g'^s_fetching_sk.219
-        z.2   = verify(sig_j_sig_pk.223, <'nr-sig', pk(x.416)>, nr_pk.217)
-        z.3   = verify(sig_j_ltk.222, <'j-sig-ltk', 'g', j_apke_pk.212>,
-                       pk(x.416))
-        z.4   = true
-    
-     8. ~x    = ~x.211
-        j_apke_pk
-              = j_apke_pk.212
-        j_eapke_pk
-              = j_eapke_pk.213
-        j_epke_pk
-              = j_epke_pk.214
-        j_sig_pk
-              = pk(x.416)
-        nr_pk = nr_pk.217
-        s_fetching_sk
-              = one
-        sig_j_eph
-              = sign(<'j-sig-eph', j_epke_pk.214, j_eapke_pk.213>, x.416)
-        sig_j_ltk
-              = sig_j_ltk.222
-        sig_j_sig_pk
-              = sig_j_sig_pk.223
-        z     = 'g'
-        x.1   = ~x.211
-        z.1   = 'g'
-        z.2   = verify(sig_j_sig_pk.223, <'nr-sig', pk(x.416)>, nr_pk.217)
-        z.3   = verify(sig_j_ltk.222, <'j-sig-ltk', 'g', j_apke_pk.212>,
-                       pk(x.416))
-        z.4   = true
-    
-     9. ~x    = ~x.212
-        j_apke_pk
-              = j_apke_pk.213
-        j_eapke_pk
-              = j_eapke_pk.214
-        j_epke_pk
-              = j_epke_pk.215
-        j_sig_pk
-              = j_sig_pk.216
-        nr_pk = pk(x.417)
-        s_fetching_sk
-              = s_fetching_sk.220
-        sig_j_eph
-              = sig_j_eph.222
-        sig_j_ltk
-              = sig_j_ltk.223
-        sig_j_sig_pk
-              = sign(<'nr-sig', j_sig_pk.216>, x.417)
-        z     = 'g'^k.418
-        x.1   = (~x.212*k.418)
-        z.1   = 'g'^s_fetching_sk.220
-        z.2   = true
-        z.3   = verify(sig_j_ltk.223, <'j-sig-ltk', 'g'^k.418, j_apke_pk.213>,
-                       j_sig_pk.216)
-        z.4   = verify(sig_j_eph.222,
-                       <'j-sig-eph', j_epke_pk.215, j_eapke_pk.214>, j_sig_pk.216)
-    
-    10. ~x    = ~x.212
-        j_apke_pk
-              = j_apke_pk.213
-        j_eapke_pk
-              = j_eapke_pk.214
-        j_epke_pk
-              = j_epke_pk.215
-        j_sig_pk
-              = j_sig_pk.216
-        nr_pk = pk(x.417)
-        s_fetching_sk
-              = one
-        sig_j_eph
-              = sig_j_eph.222
-        sig_j_ltk
-              = sig_j_ltk.223
-        sig_j_sig_pk
-              = sign(<'nr-sig', j_sig_pk.216>, x.417)
-        z     = 'g'^k.418
-        x.1   = (~x.212*k.418)
+        x.1   = ~x.243
         z.1   = 'g'
         z.2   = true
-        z.3   = verify(sig_j_ltk.223, <'j-sig-ltk', 'g'^k.418, j_apke_pk.213>,
-                       j_sig_pk.216)
-        z.4   = verify(sig_j_eph.222,
-                       <'j-sig-eph', j_epke_pk.215, j_eapke_pk.214>, j_sig_pk.216)
+        z.3   = verify(sig_j_ltk.253, <'j-sig-ltk', 'g', j_apke_pk.244>,
+                       j_sig_pk.247)
+        z.4   = verify(sig_j_stk.255,
+                       <'j-sig-stk', j_epke_pk.246, j_eapke_pk.245, ~epoch.239>, j_sig_pk.247)
     
-    11. ~x    = ~x.212
+     7. ~epoch
+              = ~epoch.241
+        ~x    = ~x.245
         j_apke_pk
-              = j_apke_pk.213
+              = j_apke_pk.246
         j_eapke_pk
-              = j_eapke_pk.214
+              = j_eapke_pk.247
         j_epke_pk
-              = j_epke_pk.215
+              = j_epke_pk.248
         j_sig_pk
-              = pk(x.417)
-        nr_pk = nr_pk.218
+              = j_sig_pk.249
+        nr_pk = pk(x.478)
         s_fetching_sk
-              = s_fetching_sk.220
-        sig_j_eph
-              = sign(<'j-sig-eph', j_epke_pk.215, j_eapke_pk.214>, x.417)
+              = s_fetching_sk.253
         sig_j_ltk
-              = sig_j_ltk.223
+              = sig_j_ltk.255
         sig_j_sig_pk
-              = sig_j_sig_pk.224
-        z     = 'g'^k.418
-        x.1   = (~x.212*k.418)
-        z.1   = 'g'^s_fetching_sk.220
-        z.2   = verify(sig_j_sig_pk.224, <'nr-sig', pk(x.417)>, nr_pk.218)
-        z.3   = verify(sig_j_ltk.223, <'j-sig-ltk', 'g'^k.418, j_apke_pk.213>,
-                       pk(x.417))
-        z.4   = true
-    
-    12. ~x    = ~x.212
-        j_apke_pk
-              = j_apke_pk.213
-        j_eapke_pk
-              = j_eapke_pk.214
-        j_epke_pk
-              = j_epke_pk.215
-        j_sig_pk
-              = pk(x.417)
-        nr_pk = nr_pk.218
-        s_fetching_sk
-              = one
-        sig_j_eph
-              = sign(<'j-sig-eph', j_epke_pk.215, j_eapke_pk.214>, x.417)
-        sig_j_ltk
-              = sig_j_ltk.223
-        sig_j_sig_pk
-              = sig_j_sig_pk.224
-        z     = 'g'^k.418
-        x.1   = (~x.212*k.418)
-        z.1   = 'g'
-        z.2   = verify(sig_j_sig_pk.224, <'nr-sig', pk(x.417)>, nr_pk.218)
-        z.3   = verify(sig_j_ltk.223, <'j-sig-ltk', 'g'^k.418, j_apke_pk.213>,
-                       pk(x.417))
-        z.4   = true
-    
-    13. ~x    = ~x.212
-        j_apke_pk
-              = j_apke_pk.213
-        j_eapke_pk
-              = j_eapke_pk.214
-        j_epke_pk
-              = j_epke_pk.215
-        j_sig_pk
-              = pk(x.417)
-        nr_pk = pk(x.418)
-        s_fetching_sk
-              = s_fetching_sk.220
-        sig_j_eph
-              = sign(<'j-sig-eph', j_epke_pk.215, j_eapke_pk.214>, x.417)
-        sig_j_ltk
-              = sig_j_ltk.223
-        sig_j_sig_pk
-              = sign(<'nr-sig', pk(x.417)>, x.418)
-        z     = 'g'
-        x.1   = ~x.212
-        z.1   = 'g'^s_fetching_sk.220
+              = sign(<'nr-sig', j_sig_pk.249>, x.478)
+        sig_j_stk
+              = sig_j_stk.257
+        z     = 'g'^k.479
+        x.1   = (~x.245*k.479)
+        z.1   = 'g'^s_fetching_sk.253
         z.2   = true
-        z.3   = verify(sig_j_ltk.223, <'j-sig-ltk', 'g', j_apke_pk.213>,
-                       pk(x.417))
-        z.4   = true
+        z.3   = verify(sig_j_ltk.255, <'j-sig-ltk', 'g'^k.479, j_apke_pk.246>,
+                       j_sig_pk.249)
+        z.4   = verify(sig_j_stk.257,
+                       <'j-sig-stk', j_epke_pk.248, j_eapke_pk.247, ~epoch.241>, j_sig_pk.249)
     
-    14. ~x    = ~x.212
+     8. ~epoch
+              = ~epoch.241
+        ~x    = ~x.245
         j_apke_pk
-              = j_apke_pk.213
+              = j_apke_pk.246
         j_eapke_pk
-              = j_eapke_pk.214
+              = j_eapke_pk.247
         j_epke_pk
-              = j_epke_pk.215
+              = j_epke_pk.248
         j_sig_pk
-              = pk(x.417)
-        nr_pk = pk(x.418)
+              = j_sig_pk.249
+        nr_pk = pk(x.478)
         s_fetching_sk
               = one
-        sig_j_eph
-              = sign(<'j-sig-eph', j_epke_pk.215, j_eapke_pk.214>, x.417)
         sig_j_ltk
-              = sig_j_ltk.223
+              = sig_j_ltk.255
         sig_j_sig_pk
-              = sign(<'nr-sig', pk(x.417)>, x.418)
-        z     = 'g'
-        x.1   = ~x.212
+              = sign(<'nr-sig', j_sig_pk.249>, x.478)
+        sig_j_stk
+              = sig_j_stk.257
+        z     = 'g'^k.479
+        x.1   = (~x.245*k.479)
         z.1   = 'g'
         z.2   = true
-        z.3   = verify(sig_j_ltk.223, <'j-sig-ltk', 'g', j_apke_pk.213>,
-                       pk(x.417))
-        z.4   = true
+        z.3   = verify(sig_j_ltk.255, <'j-sig-ltk', 'g'^k.479, j_apke_pk.246>,
+                       j_sig_pk.249)
+        z.4   = verify(sig_j_stk.257,
+                       <'j-sig-stk', j_epke_pk.248, j_eapke_pk.247, ~epoch.241>, j_sig_pk.249)
     
-    15. ~x    = ~x.212
+     9. ~epoch
+              = ~epoch.241
+        ~x    = ~x.245
         j_apke_pk
-              = j_apke_pk.213
+              = j_apke_pk.246
         j_eapke_pk
-              = j_eapke_pk.214
+              = j_eapke_pk.247
         j_epke_pk
-              = j_epke_pk.215
+              = j_epke_pk.248
         j_sig_pk
-              = pk(x.418)
-        nr_pk = nr_pk.218
+              = pk(x.479)
+        nr_pk = nr_pk.251
         s_fetching_sk
-              = s_fetching_sk.220
-        sig_j_eph
-              = sig_j_eph.222
+              = s_fetching_sk.253
         sig_j_ltk
-              = sign(<'j-sig-ltk', 'g', j_apke_pk.213>, x.418)
+              = sign(<'j-sig-ltk', 'g', j_apke_pk.246>, x.479)
         sig_j_sig_pk
-              = sig_j_sig_pk.224
+              = sig_j_sig_pk.256
+        sig_j_stk
+              = sig_j_stk.257
         z     = 'g'
-        x.1   = ~x.212
-        z.1   = 'g'^s_fetching_sk.220
-        z.2   = verify(sig_j_sig_pk.224, <'nr-sig', pk(x.418)>, nr_pk.218)
+        x.1   = ~x.245
+        z.1   = 'g'^s_fetching_sk.253
+        z.2   = verify(sig_j_sig_pk.256, <'nr-sig', pk(x.479)>, nr_pk.251)
         z.3   = true
-        z.4   = verify(sig_j_eph.222,
-                       <'j-sig-eph', j_epke_pk.215, j_eapke_pk.214>, pk(x.418))
+        z.4   = verify(sig_j_stk.257,
+                       <'j-sig-stk', j_epke_pk.248, j_eapke_pk.247, ~epoch.241>, pk(x.479))
     
-    16. ~x    = ~x.212
+    10. ~epoch
+              = ~epoch.241
+        ~x    = ~x.245
         j_apke_pk
-              = j_apke_pk.213
+              = j_apke_pk.246
         j_eapke_pk
-              = j_eapke_pk.214
+              = j_eapke_pk.247
         j_epke_pk
-              = j_epke_pk.215
+              = j_epke_pk.248
         j_sig_pk
-              = pk(x.418)
-        nr_pk = nr_pk.218
-        s_fetching_sk
-              = s_fetching_sk.220
-        sig_j_eph
-              = sign(<'j-sig-eph', j_epke_pk.215, j_eapke_pk.214>, x.418)
-        sig_j_ltk
-              = sign(<'j-sig-ltk', 'g', j_apke_pk.213>, x.418)
-        sig_j_sig_pk
-              = sig_j_sig_pk.224
-        z     = 'g'
-        x.1   = ~x.212
-        z.1   = 'g'^s_fetching_sk.220
-        z.2   = verify(sig_j_sig_pk.224, <'nr-sig', pk(x.418)>, nr_pk.218)
-        z.3   = true
-        z.4   = true
-    
-    17. ~x    = ~x.212
-        j_apke_pk
-              = j_apke_pk.213
-        j_eapke_pk
-              = j_eapke_pk.214
-        j_epke_pk
-              = j_epke_pk.215
-        j_sig_pk
-              = pk(x.418)
-        nr_pk = nr_pk.218
+              = pk(x.479)
+        nr_pk = nr_pk.251
         s_fetching_sk
               = one
-        sig_j_eph
-              = sig_j_eph.222
         sig_j_ltk
-              = sign(<'j-sig-ltk', 'g', j_apke_pk.213>, x.418)
+              = sign(<'j-sig-ltk', 'g', j_apke_pk.246>, x.479)
         sig_j_sig_pk
-              = sig_j_sig_pk.224
+              = sig_j_sig_pk.256
+        sig_j_stk
+              = sig_j_stk.257
         z     = 'g'
-        x.1   = ~x.212
+        x.1   = ~x.245
         z.1   = 'g'
-        z.2   = verify(sig_j_sig_pk.224, <'nr-sig', pk(x.418)>, nr_pk.218)
+        z.2   = verify(sig_j_sig_pk.256, <'nr-sig', pk(x.479)>, nr_pk.251)
         z.3   = true
-        z.4   = verify(sig_j_eph.222,
-                       <'j-sig-eph', j_epke_pk.215, j_eapke_pk.214>, pk(x.418))
+        z.4   = verify(sig_j_stk.257,
+                       <'j-sig-stk', j_epke_pk.248, j_eapke_pk.247, ~epoch.241>, pk(x.479))
     
-    18. ~x    = ~x.212
+    11. ~epoch
+              = ~epoch.242
+        ~x    = ~x.246
         j_apke_pk
-              = j_apke_pk.213
+              = j_apke_pk.247
         j_eapke_pk
-              = j_eapke_pk.214
+              = j_eapke_pk.248
         j_epke_pk
-              = j_epke_pk.215
+              = j_epke_pk.249
         j_sig_pk
-              = pk(x.418)
-        nr_pk = nr_pk.218
+              = pk(x.480)
+        nr_pk = nr_pk.252
+        s_fetching_sk
+              = s_fetching_sk.254
+        sig_j_ltk
+              = sign(<'j-sig-ltk', 'g'^x.481, j_apke_pk.247>, x.480)
+        sig_j_sig_pk
+              = sig_j_sig_pk.257
+        sig_j_stk
+              = sig_j_stk.258
+        z     = 'g'^x.481
+        x.1   = (~x.246*x.481)
+        z.1   = 'g'^s_fetching_sk.254
+        z.2   = verify(sig_j_sig_pk.257, <'nr-sig', pk(x.480)>, nr_pk.252)
+        z.3   = true
+        z.4   = verify(sig_j_stk.258,
+                       <'j-sig-stk', j_epke_pk.249, j_eapke_pk.248, ~epoch.242>, pk(x.480))
+    
+    12. ~epoch
+              = ~epoch.242
+        ~x    = ~x.246
+        j_apke_pk
+              = j_apke_pk.247
+        j_eapke_pk
+              = j_eapke_pk.248
+        j_epke_pk
+              = j_epke_pk.249
+        j_sig_pk
+              = pk(x.480)
+        nr_pk = nr_pk.252
         s_fetching_sk
               = one
-        sig_j_eph
-              = sign(<'j-sig-eph', j_epke_pk.215, j_eapke_pk.214>, x.418)
         sig_j_ltk
-              = sign(<'j-sig-ltk', 'g', j_apke_pk.213>, x.418)
+              = sign(<'j-sig-ltk', 'g'^x.481, j_apke_pk.247>, x.480)
         sig_j_sig_pk
-              = sig_j_sig_pk.224
+              = sig_j_sig_pk.257
+        sig_j_stk
+              = sig_j_stk.258
+        z     = 'g'^x.481
+        x.1   = (~x.246*x.481)
+        z.1   = 'g'
+        z.2   = verify(sig_j_sig_pk.257, <'nr-sig', pk(x.480)>, nr_pk.252)
+        z.3   = true
+        z.4   = verify(sig_j_stk.258,
+                       <'j-sig-stk', j_epke_pk.249, j_eapke_pk.248, ~epoch.242>, pk(x.480))
+    
+    13. ~epoch
+              = ~epoch.242
+        ~x    = ~x.246
+        j_apke_pk
+              = j_apke_pk.247
+        j_eapke_pk
+              = j_eapke_pk.248
+        j_epke_pk
+              = j_epke_pk.249
+        j_sig_pk
+              = pk(x.480)
+        nr_pk = pk(x.481)
+        s_fetching_sk
+              = s_fetching_sk.254
+        sig_j_ltk
+              = sign(<'j-sig-ltk', 'g', j_apke_pk.247>, x.480)
+        sig_j_sig_pk
+              = sign(<'nr-sig', pk(x.480)>, x.481)
+        sig_j_stk
+              = sig_j_stk.258
         z     = 'g'
-        x.1   = ~x.212
-        z.1   = 'g'
-        z.2   = verify(sig_j_sig_pk.224, <'nr-sig', pk(x.418)>, nr_pk.218)
-        z.3   = true
-        z.4   = true
-    
-    19. ~x    = ~x.213
-        j_apke_pk
-              = j_apke_pk.214
-        j_eapke_pk
-              = j_eapke_pk.215
-        j_epke_pk
-              = j_epke_pk.216
-        j_sig_pk
-              = pk(x.419)
-        nr_pk = nr_pk.219
-        s_fetching_sk
-              = s_fetching_sk.221
-        sig_j_eph
-              = sig_j_eph.223
-        sig_j_ltk
-              = sign(<'j-sig-ltk', 'g'^x.420, j_apke_pk.214>, x.419)
-        sig_j_sig_pk
-              = sig_j_sig_pk.225
-        z     = 'g'^x.420
-        x.1   = (~x.213*x.420)
-        z.1   = 'g'^s_fetching_sk.221
-        z.2   = verify(sig_j_sig_pk.225, <'nr-sig', pk(x.419)>, nr_pk.219)
-        z.3   = true
-        z.4   = verify(sig_j_eph.223,
-                       <'j-sig-eph', j_epke_pk.216, j_eapke_pk.215>, pk(x.419))
-    
-    20. ~x    = ~x.213
-        j_apke_pk
-              = j_apke_pk.214
-        j_eapke_pk
-              = j_eapke_pk.215
-        j_epke_pk
-              = j_epke_pk.216
-        j_sig_pk
-              = pk(x.419)
-        nr_pk = nr_pk.219
-        s_fetching_sk
-              = s_fetching_sk.221
-        sig_j_eph
-              = sign(<'j-sig-eph', j_epke_pk.216, j_eapke_pk.215>, x.419)
-        sig_j_ltk
-              = sign(<'j-sig-ltk', 'g'^x.420, j_apke_pk.214>, x.419)
-        sig_j_sig_pk
-              = sig_j_sig_pk.225
-        z     = 'g'^x.420
-        x.1   = (~x.213*x.420)
-        z.1   = 'g'^s_fetching_sk.221
-        z.2   = verify(sig_j_sig_pk.225, <'nr-sig', pk(x.419)>, nr_pk.219)
-        z.3   = true
-        z.4   = true
-    
-    21. ~x    = ~x.213
-        j_apke_pk
-              = j_apke_pk.214
-        j_eapke_pk
-              = j_eapke_pk.215
-        j_epke_pk
-              = j_epke_pk.216
-        j_sig_pk
-              = pk(x.419)
-        nr_pk = nr_pk.219
-        s_fetching_sk
-              = one
-        sig_j_eph
-              = sig_j_eph.223
-        sig_j_ltk
-              = sign(<'j-sig-ltk', 'g'^x.420, j_apke_pk.214>, x.419)
-        sig_j_sig_pk
-              = sig_j_sig_pk.225
-        z     = 'g'^x.420
-        x.1   = (~x.213*x.420)
-        z.1   = 'g'
-        z.2   = verify(sig_j_sig_pk.225, <'nr-sig', pk(x.419)>, nr_pk.219)
-        z.3   = true
-        z.4   = verify(sig_j_eph.223,
-                       <'j-sig-eph', j_epke_pk.216, j_eapke_pk.215>, pk(x.419))
-    
-    22. ~x    = ~x.213
-        j_apke_pk
-              = j_apke_pk.214
-        j_eapke_pk
-              = j_eapke_pk.215
-        j_epke_pk
-              = j_epke_pk.216
-        j_sig_pk
-              = pk(x.419)
-        nr_pk = nr_pk.219
-        s_fetching_sk
-              = one
-        sig_j_eph
-              = sign(<'j-sig-eph', j_epke_pk.216, j_eapke_pk.215>, x.419)
-        sig_j_ltk
-              = sign(<'j-sig-ltk', 'g'^x.420, j_apke_pk.214>, x.419)
-        sig_j_sig_pk
-              = sig_j_sig_pk.225
-        z     = 'g'^x.420
-        x.1   = (~x.213*x.420)
-        z.1   = 'g'
-        z.2   = verify(sig_j_sig_pk.225, <'nr-sig', pk(x.419)>, nr_pk.219)
-        z.3   = true
-        z.4   = true
-    
-    23. ~x    = ~x.213
-        j_apke_pk
-              = j_apke_pk.214
-        j_eapke_pk
-              = j_eapke_pk.215
-        j_epke_pk
-              = j_epke_pk.216
-        j_sig_pk
-              = pk(x.419)
-        nr_pk = pk(x.420)
-        s_fetching_sk
-              = s_fetching_sk.221
-        sig_j_eph
-              = sig_j_eph.223
-        sig_j_ltk
-              = sign(<'j-sig-ltk', 'g', j_apke_pk.214>, x.419)
-        sig_j_sig_pk
-              = sign(<'nr-sig', pk(x.419)>, x.420)
-        z     = 'g'
-        x.1   = ~x.213
-        z.1   = 'g'^s_fetching_sk.221
+        x.1   = ~x.246
+        z.1   = 'g'^s_fetching_sk.254
         z.2   = true
         z.3   = true
-        z.4   = verify(sig_j_eph.223,
-                       <'j-sig-eph', j_epke_pk.216, j_eapke_pk.215>, pk(x.419))
+        z.4   = verify(sig_j_stk.258,
+                       <'j-sig-stk', j_epke_pk.249, j_eapke_pk.248, ~epoch.242>, pk(x.480))
     
-    24. ~x    = ~x.213
+    14. ~epoch
+              = ~epoch.242
+        ~x    = ~x.246
         j_apke_pk
-              = j_apke_pk.214
+              = j_apke_pk.247
         j_eapke_pk
-              = j_eapke_pk.215
+              = j_eapke_pk.248
         j_epke_pk
-              = j_epke_pk.216
+              = j_epke_pk.249
         j_sig_pk
-              = pk(x.419)
-        nr_pk = pk(x.420)
-        s_fetching_sk
-              = s_fetching_sk.221
-        sig_j_eph
-              = sign(<'j-sig-eph', j_epke_pk.216, j_eapke_pk.215>, x.419)
-        sig_j_ltk
-              = sign(<'j-sig-ltk', 'g', j_apke_pk.214>, x.419)
-        sig_j_sig_pk
-              = sign(<'nr-sig', pk(x.419)>, x.420)
-        z     = 'g'
-        x.1   = ~x.213
-        z.1   = 'g'^s_fetching_sk.221
-        z.2   = true
-        z.3   = true
-        z.4   = true
-    
-    25. ~x    = ~x.213
-        j_apke_pk
-              = j_apke_pk.214
-        j_eapke_pk
-              = j_eapke_pk.215
-        j_epke_pk
-              = j_epke_pk.216
-        j_sig_pk
-              = pk(x.419)
-        nr_pk = pk(x.420)
+              = pk(x.480)
+        nr_pk = pk(x.481)
         s_fetching_sk
               = one
-        sig_j_eph
-              = sig_j_eph.223
         sig_j_ltk
-              = sign(<'j-sig-ltk', 'g', j_apke_pk.214>, x.419)
+              = sign(<'j-sig-ltk', 'g', j_apke_pk.247>, x.480)
         sig_j_sig_pk
-              = sign(<'nr-sig', pk(x.419)>, x.420)
+              = sign(<'nr-sig', pk(x.480)>, x.481)
+        sig_j_stk
+              = sig_j_stk.258
         z     = 'g'
-        x.1   = ~x.213
+        x.1   = ~x.246
         z.1   = 'g'
         z.2   = true
         z.3   = true
-        z.4   = verify(sig_j_eph.223,
-                       <'j-sig-eph', j_epke_pk.216, j_eapke_pk.215>, pk(x.419))
+        z.4   = verify(sig_j_stk.258,
+                       <'j-sig-stk', j_epke_pk.249, j_eapke_pk.248, ~epoch.242>, pk(x.480))
     
-    26. ~x    = ~x.213
+    15. ~epoch
+              = ~epoch.243
+        ~x    = ~x.247
         j_apke_pk
-              = j_apke_pk.214
+              = j_apke_pk.248
         j_eapke_pk
-              = j_eapke_pk.215
+              = j_eapke_pk.249
         j_epke_pk
-              = j_epke_pk.216
+              = j_epke_pk.250
         j_sig_pk
-              = pk(x.419)
-        nr_pk = pk(x.420)
+              = pk(x.481)
+        nr_pk = pk(x.483)
+        s_fetching_sk
+              = s_fetching_sk.255
+        sig_j_ltk
+              = sign(<'j-sig-ltk', 'g'^x.482, j_apke_pk.248>, x.481)
+        sig_j_sig_pk
+              = sign(<'nr-sig', pk(x.481)>, x.483)
+        sig_j_stk
+              = sig_j_stk.259
+        z     = 'g'^x.482
+        x.1   = (~x.247*x.482)
+        z.1   = 'g'^s_fetching_sk.255
+        z.2   = true
+        z.3   = true
+        z.4   = verify(sig_j_stk.259,
+                       <'j-sig-stk', j_epke_pk.250, j_eapke_pk.249, ~epoch.243>, pk(x.481))
+    
+    16. ~epoch
+              = ~epoch.243
+        ~x    = ~x.247
+        j_apke_pk
+              = j_apke_pk.248
+        j_eapke_pk
+              = j_eapke_pk.249
+        j_epke_pk
+              = j_epke_pk.250
+        j_sig_pk
+              = pk(x.481)
+        nr_pk = pk(x.483)
         s_fetching_sk
               = one
-        sig_j_eph
-              = sign(<'j-sig-eph', j_epke_pk.216, j_eapke_pk.215>, x.419)
         sig_j_ltk
-              = sign(<'j-sig-ltk', 'g', j_apke_pk.214>, x.419)
+              = sign(<'j-sig-ltk', 'g'^x.482, j_apke_pk.248>, x.481)
         sig_j_sig_pk
-              = sign(<'nr-sig', pk(x.419)>, x.420)
+              = sign(<'nr-sig', pk(x.481)>, x.483)
+        sig_j_stk
+              = sig_j_stk.259
+        z     = 'g'^x.482
+        x.1   = (~x.247*x.482)
+        z.1   = 'g'
+        z.2   = true
+        z.3   = true
+        z.4   = verify(sig_j_stk.259,
+                       <'j-sig-stk', j_epke_pk.250, j_eapke_pk.249, ~epoch.243>, pk(x.481))
+    
+    17. ~epoch
+              = ~epoch.246
+        ~x    = ~x.250
+        j_apke_pk
+              = j_apke_pk.251
+        j_eapke_pk
+              = j_eapke_pk.252
+        j_epke_pk
+              = j_epke_pk.253
+        j_sig_pk
+              = pk(x.489)
+        nr_pk = nr_pk.256
+        s_fetching_sk
+              = s_fetching_sk.258
+        sig_j_ltk
+              = sig_j_ltk.260
+        sig_j_sig_pk
+              = sig_j_sig_pk.261
+        sig_j_stk
+              = sign(<'j-sig-stk', j_epke_pk.253, j_eapke_pk.252, ~epoch.246>, x.489)
         z     = 'g'
-        x.1   = ~x.213
-        z.1   = 'g'
-        z.2   = true
+        x.1   = ~x.250
+        z.1   = 'g'^s_fetching_sk.258
+        z.2   = verify(sig_j_sig_pk.261, <'nr-sig', pk(x.489)>, nr_pk.256)
+        z.3   = verify(sig_j_ltk.260, <'j-sig-ltk', 'g', j_apke_pk.251>,
+                       pk(x.489))
+        z.4   = true
+    
+    18. ~epoch
+              = ~epoch.246
+        ~x    = ~x.250
+        j_apke_pk
+              = j_apke_pk.251
+        j_eapke_pk
+              = j_eapke_pk.252
+        j_epke_pk
+              = j_epke_pk.253
+        j_sig_pk
+              = pk(x.489)
+        nr_pk = nr_pk.256
+        s_fetching_sk
+              = s_fetching_sk.258
+        sig_j_ltk
+              = sign(<'j-sig-ltk', 'g', j_apke_pk.251>, x.489)
+        sig_j_sig_pk
+              = sig_j_sig_pk.261
+        sig_j_stk
+              = sign(<'j-sig-stk', j_epke_pk.253, j_eapke_pk.252, ~epoch.246>, x.489)
+        z     = 'g'
+        x.1   = ~x.250
+        z.1   = 'g'^s_fetching_sk.258
+        z.2   = verify(sig_j_sig_pk.261, <'nr-sig', pk(x.489)>, nr_pk.256)
         z.3   = true
         z.4   = true
     
-    27. ~x    = ~x.214
+    19. ~epoch
+              = ~epoch.246
+        ~x    = ~x.250
         j_apke_pk
-              = j_apke_pk.215
+              = j_apke_pk.251
         j_eapke_pk
-              = j_eapke_pk.216
+              = j_eapke_pk.252
         j_epke_pk
-              = j_epke_pk.217
+              = j_epke_pk.253
         j_sig_pk
-              = pk(x.419)
-        nr_pk = pk(x.421)
-        s_fetching_sk
-              = s_fetching_sk.222
-        sig_j_eph
-              = sign(<'j-sig-eph', j_epke_pk.217, j_eapke_pk.216>, x.419)
-        sig_j_ltk
-              = sig_j_ltk.225
-        sig_j_sig_pk
-              = sign(<'nr-sig', pk(x.419)>, x.421)
-        z     = 'g'^k.422
-        x.1   = (~x.214*k.422)
-        z.1   = 'g'^s_fetching_sk.222
-        z.2   = true
-        z.3   = verify(sig_j_ltk.225, <'j-sig-ltk', 'g'^k.422, j_apke_pk.215>,
-                       pk(x.419))
-        z.4   = true
-    
-    28. ~x    = ~x.214
-        j_apke_pk
-              = j_apke_pk.215
-        j_eapke_pk
-              = j_eapke_pk.216
-        j_epke_pk
-              = j_epke_pk.217
-        j_sig_pk
-              = pk(x.419)
-        nr_pk = pk(x.421)
+              = pk(x.489)
+        nr_pk = nr_pk.256
         s_fetching_sk
               = one
-        sig_j_eph
-              = sign(<'j-sig-eph', j_epke_pk.217, j_eapke_pk.216>, x.419)
         sig_j_ltk
-              = sig_j_ltk.225
+              = sig_j_ltk.260
         sig_j_sig_pk
-              = sign(<'nr-sig', pk(x.419)>, x.421)
-        z     = 'g'^k.422
-        x.1   = (~x.214*k.422)
+              = sig_j_sig_pk.261
+        sig_j_stk
+              = sign(<'j-sig-stk', j_epke_pk.253, j_eapke_pk.252, ~epoch.246>, x.489)
+        z     = 'g'
+        x.1   = ~x.250
         z.1   = 'g'
-        z.2   = true
-        z.3   = verify(sig_j_ltk.225, <'j-sig-ltk', 'g'^k.422, j_apke_pk.215>,
-                       pk(x.419))
+        z.2   = verify(sig_j_sig_pk.261, <'nr-sig', pk(x.489)>, nr_pk.256)
+        z.3   = verify(sig_j_ltk.260, <'j-sig-ltk', 'g', j_apke_pk.251>,
+                       pk(x.489))
         z.4   = true
     
-    29. ~x    = ~x.214
+    20. ~epoch
+              = ~epoch.246
+        ~x    = ~x.250
         j_apke_pk
-              = j_apke_pk.215
+              = j_apke_pk.251
         j_eapke_pk
-              = j_eapke_pk.216
+              = j_eapke_pk.252
         j_epke_pk
-              = j_epke_pk.217
+              = j_epke_pk.253
         j_sig_pk
-              = pk(x.420)
-        nr_pk = pk(x.422)
+              = pk(x.489)
+        nr_pk = nr_pk.256
         s_fetching_sk
-              = s_fetching_sk.222
-        sig_j_eph
-              = sig_j_eph.224
+              = one
         sig_j_ltk
-              = sign(<'j-sig-ltk', 'g'^x.421, j_apke_pk.215>, x.420)
+              = sign(<'j-sig-ltk', 'g', j_apke_pk.251>, x.489)
         sig_j_sig_pk
-              = sign(<'nr-sig', pk(x.420)>, x.422)
-        z     = 'g'^x.421
-        x.1   = (~x.214*x.421)
-        z.1   = 'g'^s_fetching_sk.222
-        z.2   = true
+              = sig_j_sig_pk.261
+        sig_j_stk
+              = sign(<'j-sig-stk', j_epke_pk.253, j_eapke_pk.252, ~epoch.246>, x.489)
+        z     = 'g'
+        x.1   = ~x.250
+        z.1   = 'g'
+        z.2   = verify(sig_j_sig_pk.261, <'nr-sig', pk(x.489)>, nr_pk.256)
         z.3   = true
-        z.4   = verify(sig_j_eph.224,
-                       <'j-sig-eph', j_epke_pk.217, j_eapke_pk.216>, pk(x.420))
+        z.4   = true
     
-    30. ~x    = ~x.214
+    21. ~epoch
+              = ~epoch.247
+        ~x    = ~x.251
         j_apke_pk
-              = j_apke_pk.215
+              = j_apke_pk.252
         j_eapke_pk
-              = j_eapke_pk.216
+              = j_eapke_pk.253
         j_epke_pk
-              = j_epke_pk.217
+              = j_epke_pk.254
         j_sig_pk
-              = pk(x.420)
-        nr_pk = pk(x.422)
+              = pk(x.490)
+        nr_pk = nr_pk.257
         s_fetching_sk
-              = s_fetching_sk.222
-        sig_j_eph
-              = sign(<'j-sig-eph', j_epke_pk.217, j_eapke_pk.216>, x.420)
+              = s_fetching_sk.259
         sig_j_ltk
-              = sign(<'j-sig-ltk', 'g'^x.421, j_apke_pk.215>, x.420)
+              = sig_j_ltk.261
         sig_j_sig_pk
-              = sign(<'nr-sig', pk(x.420)>, x.422)
-        z     = 'g'^x.421
-        x.1   = (~x.214*x.421)
-        z.1   = 'g'^s_fetching_sk.222
+              = sig_j_sig_pk.262
+        sig_j_stk
+              = sign(<'j-sig-stk', j_epke_pk.254, j_eapke_pk.253, ~epoch.247>, x.490)
+        z     = 'g'^k.491
+        x.1   = (~x.251*k.491)
+        z.1   = 'g'^s_fetching_sk.259
+        z.2   = verify(sig_j_sig_pk.262, <'nr-sig', pk(x.490)>, nr_pk.257)
+        z.3   = verify(sig_j_ltk.261, <'j-sig-ltk', 'g'^k.491, j_apke_pk.252>,
+                       pk(x.490))
+        z.4   = true
+    
+    22. ~epoch
+              = ~epoch.247
+        ~x    = ~x.251
+        j_apke_pk
+              = j_apke_pk.252
+        j_eapke_pk
+              = j_eapke_pk.253
+        j_epke_pk
+              = j_epke_pk.254
+        j_sig_pk
+              = pk(x.490)
+        nr_pk = nr_pk.257
+        s_fetching_sk
+              = s_fetching_sk.259
+        sig_j_ltk
+              = sign(<'j-sig-ltk', 'g'^x.491, j_apke_pk.252>, x.490)
+        sig_j_sig_pk
+              = sig_j_sig_pk.262
+        sig_j_stk
+              = sign(<'j-sig-stk', j_epke_pk.254, j_eapke_pk.253, ~epoch.247>, x.490)
+        z     = 'g'^x.491
+        x.1   = (~x.251*x.491)
+        z.1   = 'g'^s_fetching_sk.259
+        z.2   = verify(sig_j_sig_pk.262, <'nr-sig', pk(x.490)>, nr_pk.257)
+        z.3   = true
+        z.4   = true
+    
+    23. ~epoch
+              = ~epoch.247
+        ~x    = ~x.251
+        j_apke_pk
+              = j_apke_pk.252
+        j_eapke_pk
+              = j_eapke_pk.253
+        j_epke_pk
+              = j_epke_pk.254
+        j_sig_pk
+              = pk(x.490)
+        nr_pk = nr_pk.257
+        s_fetching_sk
+              = one
+        sig_j_ltk
+              = sig_j_ltk.261
+        sig_j_sig_pk
+              = sig_j_sig_pk.262
+        sig_j_stk
+              = sign(<'j-sig-stk', j_epke_pk.254, j_eapke_pk.253, ~epoch.247>, x.490)
+        z     = 'g'^k.491
+        x.1   = (~x.251*k.491)
+        z.1   = 'g'
+        z.2   = verify(sig_j_sig_pk.262, <'nr-sig', pk(x.490)>, nr_pk.257)
+        z.3   = verify(sig_j_ltk.261, <'j-sig-ltk', 'g'^k.491, j_apke_pk.252>,
+                       pk(x.490))
+        z.4   = true
+    
+    24. ~epoch
+              = ~epoch.247
+        ~x    = ~x.251
+        j_apke_pk
+              = j_apke_pk.252
+        j_eapke_pk
+              = j_eapke_pk.253
+        j_epke_pk
+              = j_epke_pk.254
+        j_sig_pk
+              = pk(x.490)
+        nr_pk = nr_pk.257
+        s_fetching_sk
+              = one
+        sig_j_ltk
+              = sign(<'j-sig-ltk', 'g'^x.491, j_apke_pk.252>, x.490)
+        sig_j_sig_pk
+              = sig_j_sig_pk.262
+        sig_j_stk
+              = sign(<'j-sig-stk', j_epke_pk.254, j_eapke_pk.253, ~epoch.247>, x.490)
+        z     = 'g'^x.491
+        x.1   = (~x.251*x.491)
+        z.1   = 'g'
+        z.2   = verify(sig_j_sig_pk.262, <'nr-sig', pk(x.490)>, nr_pk.257)
+        z.3   = true
+        z.4   = true
+    
+    25. ~epoch
+              = ~epoch.247
+        ~x    = ~x.251
+        j_apke_pk
+              = j_apke_pk.252
+        j_eapke_pk
+              = j_eapke_pk.253
+        j_epke_pk
+              = j_epke_pk.254
+        j_sig_pk
+              = pk(x.490)
+        nr_pk = pk(x.491)
+        s_fetching_sk
+              = s_fetching_sk.259
+        sig_j_ltk
+              = sig_j_ltk.261
+        sig_j_sig_pk
+              = sign(<'nr-sig', pk(x.490)>, x.491)
+        sig_j_stk
+              = sign(<'j-sig-stk', j_epke_pk.254, j_eapke_pk.253, ~epoch.247>, x.490)
+        z     = 'g'
+        x.1   = ~x.251
+        z.1   = 'g'^s_fetching_sk.259
+        z.2   = true
+        z.3   = verify(sig_j_ltk.261, <'j-sig-ltk', 'g', j_apke_pk.252>,
+                       pk(x.490))
+        z.4   = true
+    
+    26. ~epoch
+              = ~epoch.247
+        ~x    = ~x.251
+        j_apke_pk
+              = j_apke_pk.252
+        j_eapke_pk
+              = j_eapke_pk.253
+        j_epke_pk
+              = j_epke_pk.254
+        j_sig_pk
+              = pk(x.490)
+        nr_pk = pk(x.491)
+        s_fetching_sk
+              = s_fetching_sk.259
+        sig_j_ltk
+              = sign(<'j-sig-ltk', 'g', j_apke_pk.252>, x.490)
+        sig_j_sig_pk
+              = sign(<'nr-sig', pk(x.490)>, x.491)
+        sig_j_stk
+              = sign(<'j-sig-stk', j_epke_pk.254, j_eapke_pk.253, ~epoch.247>, x.490)
+        z     = 'g'
+        x.1   = ~x.251
+        z.1   = 'g'^s_fetching_sk.259
         z.2   = true
         z.3   = true
         z.4   = true
     
-    31. ~x    = ~x.214
+    27. ~epoch
+              = ~epoch.247
+        ~x    = ~x.251
         j_apke_pk
-              = j_apke_pk.215
+              = j_apke_pk.252
         j_eapke_pk
-              = j_eapke_pk.216
+              = j_eapke_pk.253
         j_epke_pk
-              = j_epke_pk.217
+              = j_epke_pk.254
         j_sig_pk
-              = pk(x.420)
-        nr_pk = pk(x.422)
+              = pk(x.490)
+        nr_pk = pk(x.491)
         s_fetching_sk
               = one
-        sig_j_eph
-              = sig_j_eph.224
         sig_j_ltk
-              = sign(<'j-sig-ltk', 'g'^x.421, j_apke_pk.215>, x.420)
+              = sig_j_ltk.261
         sig_j_sig_pk
-              = sign(<'nr-sig', pk(x.420)>, x.422)
-        z     = 'g'^x.421
-        x.1   = (~x.214*x.421)
+              = sign(<'nr-sig', pk(x.490)>, x.491)
+        sig_j_stk
+              = sign(<'j-sig-stk', j_epke_pk.254, j_eapke_pk.253, ~epoch.247>, x.490)
+        z     = 'g'
+        x.1   = ~x.251
         z.1   = 'g'
         z.2   = true
-        z.3   = true
-        z.4   = verify(sig_j_eph.224,
-                       <'j-sig-eph', j_epke_pk.217, j_eapke_pk.216>, pk(x.420))
+        z.3   = verify(sig_j_ltk.261, <'j-sig-ltk', 'g', j_apke_pk.252>,
+                       pk(x.490))
+        z.4   = true
     
-    32. ~x    = ~x.214
+    28. ~epoch
+              = ~epoch.247
+        ~x    = ~x.251
         j_apke_pk
-              = j_apke_pk.215
+              = j_apke_pk.252
         j_eapke_pk
-              = j_eapke_pk.216
+              = j_eapke_pk.253
         j_epke_pk
-              = j_epke_pk.217
+              = j_epke_pk.254
         j_sig_pk
-              = pk(x.420)
-        nr_pk = pk(x.422)
+              = pk(x.490)
+        nr_pk = pk(x.491)
         s_fetching_sk
               = one
-        sig_j_eph
-              = sign(<'j-sig-eph', j_epke_pk.217, j_eapke_pk.216>, x.420)
         sig_j_ltk
-              = sign(<'j-sig-ltk', 'g'^x.421, j_apke_pk.215>, x.420)
+              = sign(<'j-sig-ltk', 'g', j_apke_pk.252>, x.490)
         sig_j_sig_pk
-              = sign(<'nr-sig', pk(x.420)>, x.422)
-        z     = 'g'^x.421
-        x.1   = (~x.214*x.421)
+              = sign(<'nr-sig', pk(x.490)>, x.491)
+        sig_j_stk
+              = sign(<'j-sig-stk', j_epke_pk.254, j_eapke_pk.253, ~epoch.247>, x.490)
+        z     = 'g'
+        x.1   = ~x.251
         z.1   = 'g'
         z.2   = true
         z.3   = true
+        z.4   = true
+    
+    29. ~epoch
+              = ~epoch.248
+        ~x    = ~x.252
+        j_apke_pk
+              = j_apke_pk.253
+        j_eapke_pk
+              = j_eapke_pk.254
+        j_epke_pk
+              = j_epke_pk.255
+        j_sig_pk
+              = pk(x.491)
+        nr_pk = pk(x.493)
+        s_fetching_sk
+              = s_fetching_sk.260
+        sig_j_ltk
+              = sign(<'j-sig-ltk', 'g'^x.492, j_apke_pk.253>, x.491)
+        sig_j_sig_pk
+              = sign(<'nr-sig', pk(x.491)>, x.493)
+        sig_j_stk
+              = sign(<'j-sig-stk', j_epke_pk.255, j_eapke_pk.254, ~epoch.248>, x.491)
+        z     = 'g'^x.492
+        x.1   = (~x.252*x.492)
+        z.1   = 'g'^s_fetching_sk.260
+        z.2   = true
+        z.3   = true
+        z.4   = true
+    
+    30. ~epoch
+              = ~epoch.248
+        ~x    = ~x.252
+        j_apke_pk
+              = j_apke_pk.253
+        j_eapke_pk
+              = j_eapke_pk.254
+        j_epke_pk
+              = j_epke_pk.255
+        j_sig_pk
+              = pk(x.491)
+        nr_pk = pk(x.493)
+        s_fetching_sk
+              = one
+        sig_j_ltk
+              = sign(<'j-sig-ltk', 'g'^x.492, j_apke_pk.253>, x.491)
+        sig_j_sig_pk
+              = sign(<'nr-sig', pk(x.491)>, x.493)
+        sig_j_stk
+              = sign(<'j-sig-stk', j_epke_pk.255, j_eapke_pk.254, ~epoch.248>, x.491)
+        z     = 'g'^x.492
+        x.1   = (~x.252*x.492)
+        z.1   = 'g'
+        z.2   = true
+        z.3   = true
+        z.4   = true
+    
+    31. ~epoch
+              = ~epoch.249
+        ~x    = ~x.253
+        j_apke_pk
+              = j_apke_pk.254
+        j_eapke_pk
+              = j_eapke_pk.255
+        j_epke_pk
+              = j_epke_pk.256
+        j_sig_pk
+              = pk(x.492)
+        nr_pk = pk(x.494)
+        s_fetching_sk
+              = s_fetching_sk.261
+        sig_j_ltk
+              = sig_j_ltk.263
+        sig_j_sig_pk
+              = sign(<'nr-sig', pk(x.492)>, x.494)
+        sig_j_stk
+              = sign(<'j-sig-stk', j_epke_pk.256, j_eapke_pk.255, ~epoch.249>, x.492)
+        z     = 'g'^k.495
+        x.1   = (~x.253*k.495)
+        z.1   = 'g'^s_fetching_sk.261
+        z.2   = true
+        z.3   = verify(sig_j_ltk.263, <'j-sig-ltk', 'g'^k.495, j_apke_pk.254>,
+                       pk(x.492))
+        z.4   = true
+    
+    32. ~epoch
+              = ~epoch.249
+        ~x    = ~x.253
+        j_apke_pk
+              = j_apke_pk.254
+        j_eapke_pk
+              = j_eapke_pk.255
+        j_epke_pk
+              = j_epke_pk.256
+        j_sig_pk
+              = pk(x.492)
+        nr_pk = pk(x.494)
+        s_fetching_sk
+              = one
+        sig_j_ltk
+              = sig_j_ltk.263
+        sig_j_sig_pk
+              = sign(<'nr-sig', pk(x.492)>, x.494)
+        sig_j_stk
+              = sign(<'j-sig-stk', j_epke_pk.256, j_eapke_pk.255, ~epoch.249>, x.492)
+        z     = 'g'^k.495
+        x.1   = (~x.253*k.495)
+        z.1   = 'g'
+        z.2   = true
+        z.3   = verify(sig_j_ltk.263, <'j-sig-ltk', 'g'^k.495, j_apke_pk.254>,
+                       pk(x.492))
         z.4   = true
   */
 
@@ -2004,7 +2191,7 @@ rule (modulo E) Journalist_Recv[color=#0a0aff, no_derivcheck]:
    JournalistResponded( $J, $NR, ~sess ),
    !LongTerm_Journalist_SIG_Key( $NR, $J, ~j_sig_sk ),
    !LongTerm_Journalist_FETCHING_Key( $J, ~j_fetching_sk ),
-   Journalist_Ephemeral_Key( $J, ~j_epke_sk, ~j_eapke_sk ),
+   !Journalist_Epoch_Key( $J, ~j_epke_sk, ~j_eapke_sk, ~epoch ),
    Client_In( ~sess, $NR, <ct1, ct2> ),
    !APKE_MessageSpace( <'submission', 'g'^k, s_pke_pk, m> ),
    !PKE_MessageSpace( <'pk', s_apke_pk> )
@@ -2017,7 +2204,9 @@ rule (modulo E) Journalist_Recv[color=#0a0aff, no_derivcheck]:
   Journalist_Received( pk(~j_eapke_sk), 'g'^~j_fetching_sk, $NR, 'g'^k,
                        s_apke_pk, m
   ),
-  ClientSession( ~sess ), JournalistSession( ~sess ), PrePQAttack( )
+  ClientSession( ~sess ), JournalistSession( ~sess ),
+  JournalistEpochKeysAccessed( ~j_epke_sk, ~j_eapke_sk, ~epoch ),
+  PrePQAttack( )
   ]->
    [ Journalist_Recv( $J, pk(~j_eapke_sk), 'g'^k, s_pke_pk, s_apke_pk ) ]
 
@@ -2028,7 +2217,7 @@ rule (modulo E) Journalist_Recv[color=#0a0aff, no_derivcheck]:
      JournalistResponded( $J, $NR, ~sess ),
      !LongTerm_Journalist_SIG_Key( $NR, $J, ~j_sig_sk ),
      !LongTerm_Journalist_FETCHING_Key( $J, ~j_fetching_sk ),
-     Journalist_Ephemeral_Key( $J, ~j_epke_sk, ~j_eapke_sk ),
+     !Journalist_Epoch_Key( $J, ~j_epke_sk, ~j_eapke_sk, ~epoch ),
      Client_In( ~sess, $NR, <ct1, ct2> ),
      !APKE_MessageSpace( <'submission', z, s_pke_pk, m> ),
      !PKE_MessageSpace( <'pk', s_apke_pk> )
@@ -2041,14 +2230,50 @@ rule (modulo E) Journalist_Recv[color=#0a0aff, no_derivcheck]:
     Journalist_Received( pk(~j_eapke_sk), 'g'^~j_fetching_sk, $NR, z,
                          s_apke_pk, m
     ),
-    ClientSession( ~sess ), JournalistSession( ~sess ), PrePQAttack( )
+    ClientSession( ~sess ), JournalistSession( ~sess ),
+    JournalistEpochKeysAccessed( ~j_epke_sk, ~j_eapke_sk, ~epoch ),
+    PrePQAttack( )
     ]->
      [ Journalist_Recv( $J, pk(~j_eapke_sk), z, s_pke_pk, s_apke_pk ) ]
     variants (modulo AC)
     1. z     = 'g'
     
-    2. z     = 'g'^k.17
+    2. z     = 'g'^k.18
     // loop breaker: [6]
+  */
+
+rule (modulo E) Journalist_Delete_Epoch_Keys[color=#0a0aff]:
+   [ !Journalist_Epoch_Key( $J, ~j_epke_sk, ~j_eapke_sk, ~epoch ) ]
+  --[ JournalistEpochKeysDeleted( ~j_epke_sk, ~j_eapke_sk, ~epoch ) ]->
+   [ ]
+
+  /* has exactly the trivial AC variant */
+
+restriction EpochKeysMinimumLifetime:
+  "∀ epoch epke_sk eapke_sk #t1.
+    (JournalistEpochKeysDeleted( epke_sk, eapke_sk, epoch ) @ #t1) ⇒
+    (∃ #t0. (EpochEnded( epoch ) @ #t0) ∧ (#t0 < #t1))"
+
+  /*
+  expanded formula:
+  "∀ epoch epke_sk eapke_sk #t1.
+    (JournalistEpochKeysDeleted( epke_sk, eapke_sk, epoch ) @ #t1) ⇒
+    (∃ #t0. (EpochEnded( epoch ) @ #t0) ∧ (#t0 < #t1))"
+  */
+
+restriction EpochKeysAvailable:
+  "∀ epoch epke_sk eapke_sk #t1 #t2.
+    ((JournalistEpochKeysAccessed( epke_sk, eapke_sk, epoch ) @ #t1) ∧
+     (JournalistEpochKeysDeleted( epke_sk, eapke_sk, epoch ) @ #t2)) ⇒
+    (#t1 < #t2)"
+  // safety formula
+
+  /*
+  expanded formula:
+  "∀ epoch epke_sk eapke_sk #t1 #t2.
+    ((JournalistEpochKeysAccessed( epke_sk, eapke_sk, epoch ) @ #t1) ∧
+     (JournalistEpochKeysDeleted( epke_sk, eapke_sk, epoch ) @ #t2)) ⇒
+    (#t1 < #t2)"
   */
 
 rule (modulo E) Journalist_Send[color=#0a0aff]:
@@ -2325,176 +2550,278 @@ restriction OnlyOnce:
 
 lemma Executability:
   exists-trace
-  "∃ #t1 #t2 #t3 #t4 s_fetch_pk s_apke_pk j_apke_pk nr srs m1 sid
-     j_eapke_pk j_fetching_pk m2 sss jrs jid s_fetching_pk jss.
-    (((((((((Source_Received( s_apke_pk, s_fetch_pk, j_apke_pk, nr, m1
-             ) @ #t1) ∧
-            (SourceSession( srs ) @ #t1)) ∧
-           (SourceSubmission( sid, s_fetch_pk, s_apke_pk, j_eapke_pk, j_fetching_pk,
-                              nr, m2
-            ) @ #t2)) ∧
-          (SourceSession( sss ) @ #t2)) ∧
-         (JournalistQuery( jrs ) @ #t3)) ∧
-        (JournalistSubmission( jid, j_apke_pk, j_eapke_pk, nr, s_apke_pk,
-                               s_fetching_pk, m1
-         ) @ #t4)) ∧
-       (JournalistSession( jss ) @ #t4)) ∧
+  "∃ #t1 #t2 #t3 #t4 #t5 #t6 s_fetch_pk s_apke_pk j_apke_pk nr epoch srs m1
+     sid j_epke_sk j_eapke_sk j_fetching_pk m2 sss jrs jid s_fetching_pk jss.
+    (((((((((((((Source_Received( s_apke_pk, s_fetch_pk, j_apke_pk, nr, m1
+                 ) @ #t1) ∧
+                (SourceSession( srs ) @ #t1)) ∧
+               (SourceSubmission( sid, s_fetch_pk, s_apke_pk, pk(j_eapke_sk),
+                                  j_fetching_pk, nr, epoch, m2
+                ) @ #t2)) ∧
+              (SourceSession( sss ) @ #t2)) ∧
+             (EpochEnded( epoch ) @ #t3)) ∧
+            (#t2 < #t3)) ∧
+           (#t3 < #t4)) ∧
+          (JournalistQuery( jrs ) @ #t4)) ∧
+         (JournalistSubmission( jid, j_apke_pk, pk(j_eapke_sk), nr, s_apke_pk,
+                                s_fetching_pk, m1
+          ) @ #t5)) ∧
+        (JournalistSession( jss ) @ #t5)) ∧
+       (JournalistEpochKeysDeleted( j_epke_sk, j_eapke_sk, epoch ) @ #t6)) ∧
       (∀ s #x. (JournalistSession( s ) @ #x) ⇒ ((s = jrs) ∨ (s = jss)))) ∧
      (∀ s #x. (SourceSession( s ) @ #x) ⇒ ((s = srs) ∨ (s = sss)))) ∧
     (¬(∃ #x. AdversaryActivity( ) @ #x))"
 /*
 guarded formula characterizing all satisfying traces:
-"∃ #t1 #t2 #t3 #t4 s_fetch_pk s_apke_pk j_apke_pk nr srs m1 sid
-   j_eapke_pk j_fetching_pk m2 sss jrs jid s_fetching_pk jss.
+"∃ #t1 #t2 #t3 #t4 #t5 #t6 s_fetch_pk s_apke_pk j_apke_pk nr epoch srs m1
+   sid j_epke_sk j_eapke_sk j_fetching_pk m2 sss jrs jid s_fetching_pk jss.
   (Source_Received( s_apke_pk, s_fetch_pk, j_apke_pk, nr, m1 ) @ #t1) ∧
   (SourceSession( srs ) @ #t1) ∧
-  (SourceSubmission( sid, s_fetch_pk, s_apke_pk, j_eapke_pk, j_fetching_pk,
-                     nr, m2
+  (SourceSubmission( sid, s_fetch_pk, s_apke_pk, pk(j_eapke_sk),
+                     j_fetching_pk, nr, epoch, m2
    ) @ #t2) ∧
   (SourceSession( sss ) @ #t2) ∧
-  (JournalistQuery( jrs ) @ #t3) ∧
-  (JournalistSubmission( jid, j_apke_pk, j_eapke_pk, nr, s_apke_pk,
+  (EpochEnded( epoch ) @ #t3) ∧
+  (JournalistQuery( jrs ) @ #t4) ∧
+  (JournalistSubmission( jid, j_apke_pk, pk(j_eapke_sk), nr, s_apke_pk,
                          s_fetching_pk, m1
-   ) @ #t4) ∧
-  (JournalistSession( jss ) @ #t4)
+   ) @ #t5) ∧
+  (JournalistSession( jss ) @ #t5) ∧
+  (JournalistEpochKeysDeleted( j_epke_sk, j_eapke_sk, epoch ) @ #t6)
  ∧
+  (#t2 < #t3) ∧
+  (#t3 < #t4) ∧
   (∀ s #x. (JournalistSession( s ) @ #x) ⇒ ((s = jrs) ∨ (s = jss))) ∧
   (∀ s #x. (SourceSession( s ) @ #x) ⇒ ((s = srs) ∨ (s = sss))) ∧
   (∀ #x. (AdversaryActivity( ) @ #x) ⇒ ⊥)"
 */
 simplify
-solve( (~sess.3 = ~sess.2)  ∥ (~sess.3 = jss) )
-  case case_2
-  solve( (~sess = srs)  ∥ (~sess = sss) )
-    case case_1
-    solve( (~sess.1 = ~sess)  ∥ (~sess.1 = sss) )
-      case case_2
-      solve( SourceResponded( $S, $NR, ~sess ) ▶₀ #t1 )
-        case Source_ChallengeResponse_case_1
-        solve( Journalist_Recv( $J.1, j_eapke_pk, s_fetching_pk, s_pke_pk,
-                                pk(s_apke_sk)
-               ) ▶₀ #t4 )
-          case Journalist_Recv_case_141
-          solve( (~sess.4 = ~sess.2)  ∥ (~sess.4 = ~sess.3) )
+solve( !Epoch( ~epoch ) ▶₃ #t2 )
+  case First_Epoch
+  solve( EpochState( ~epoch ) ▶₀ #t3 )
+    case First_Epoch
+    solve( EpochState( ~epoch ) ▶₀ #t0 )
+      case First_Epoch
+      solve( EpochState( ~epoch ) ▶₀ #t0.1 )
+        case First_Epoch
+        solve( (~sess.3 = ~sess.2)  ∥ (~sess.3 = jss) )
+          case case_2
+          solve( (~sess = srs)  ∥ (~sess = sss) )
             case case_1
-            solve( (~sess.4 = ~sess)  ∥ (~sess.4 = ~sess.1) )
+            solve( (~sess.1 = ~sess)  ∥ (~sess.1 = sss) )
               case case_2
-              solve( Client_Out( ~sess, $NR, 'request' ) ▶₀ #vr.8 )
-                case Source_Query
-                solve( Client_Out( ~sess.2, $NR.1, 'request' ) ▶₀ #vr.26 )
-                  case Journalist_Query
-                  solve( Client_Out( ~sess.2, $NR.1, 'request' ) ▶₀ #vr.27 )
-                    case Journalist_Query
-                    solve( Client_In( ~sess, $NR, <ct1, ct2> ) ▶₁ #t1 )
-                      case ServerToClient_case_3
-                      solve( Client_Out( ~sess, $NR, 'request' ) ▶₀ #vr.34 )
-                        case Source_Query
-                        solve( Client_Out( ~sess.2, $NR.1, ~id.4 ) ▶₀ #vr.25 )
-                          case Journalist_ChallengeResponse
-                          solve( Client_Out( ~sess, $NR, ~id.4 ) ▶₀ #vr.33 )
-                            case Source_ChallengeResponse
-                            solve( FetchToken( ~id.3 ) ▶₁ #vr.19 )
-                              case Source_Send
-                              solve( (~sess.4 = ~sess)  ∥ (~sess.4 = ~sess.1) )
-                                case case_2
-                                solve( FetchToken( ~id.2 ) ▶₁ #vr.29 )
-                                  case Journalist_Send_case_141
-                                  solve( (~sess.4 = ~sess.2)  ∥ (~sess.4 = ~sess.3) )
-                                    case case_2
-                                    solve( !Submission( $NR, ~id,
-                                                        <
-                                                         APKE_Enc(kdf(<'apke', ~passphrase>), pk(~j_eapke_sk),
-                                                                  <'submission', 
-                                                                   'g'^kdf(<'fetch', ~passphrase>), 
-                                                                   pk(kdf(<'pke', ~passphrase>)), ~msg.1>,
-                                                                  $NR, 'g'^~j_fetching_sk), 
-                                                         ct2.2, z.4, z.5>
-                                           ) ▶₁ #vr.20 )
-                                      case Source_Send
-                                      solve( !Submission( $NR, ~id.1,
-                                                          <
-                                                           APKE_Enc(~j_apke_sk,
-                                                                    pk(kdf(<'apke', ~passphrase>)),
-                                                                    <'submission', ~msg>, $NR,
-                                                                    'g'^kdf(<'fetch', ~passphrase>)), 
-                                                           ct2, z.4, z.5>
-                                             ) ▶₁ #vr.29 )
-                                        case Journalist_Send
-                                        solve( !Submission( $NR, ~id.1, <ct1, ct2, z, z.1> ) ▶₁ #vr.6 )
-                                          case Journalist_Send
-                                          solve( !Submission( $NR, ~id, <ct1, ct2, z, z.1> ) ▶₁ #vr.18 )
-                                            case Source_Send
-                                            solve( !LongTerm_Source_Key( kdf(<'fetch', ~passphrase>),
-                                                                         s_pke_sk, kdf(<'apke', ~passphrase>)
-                                                   ) ▶₅ #t1 )
-                                              case Register_Source_Passphrase
-                                              solve( !Public_Newsroom_Key( $NR, pk(x.1) ) ▶₆ #t1 )
-                                                case Register_Newsroom_Key
-                                                solve( !APKE_MessageSpace( <'submission', ~msg> ) ▶₃ #t1 )
-                                                  case Journalist_Send
-                                                  solve( !PKE_MessageSpace( <'pk', pk(~j_apke_sk)> ) ▶₄ #t1 )
-                                                    case Journalist_Send_case_141
-                                                    solve( (~sess.4 = ~sess.2)  ∥ (~sess.4 = ~sess.3) )
-                                                      case case_2
-                                                      solve( !PKE_MessageSpace( <'pk', 
-                                                                                 pk(kdf(<'apke', ~passphrase
-                                                                                        >))
-                                                                                >
-                                                             ) ▶₆ #vr.9 )
-                                                        case Source_Send
-                                                        solve( (~sess.4 = ~sess)  ∥ (~sess.4 = ~sess.1) )
-                                                          case case_2
-                                                          solve( !KU( pk(x) ) @ #vk.1 )
-                                                            case Journalist_Enrollment_case_1
-                                                            solve( !KU( pk(~j_apke_sk) ) @ #vk.5 )
-                                                              case Journalist_Enrollment
-                                                              solve( !KU( sign(<'nr-sig', pk(~j_sig_sk)>,
-                                                                               ~ltk)
-                                                                     ) @ #vk.7 )
-                                                                case Journalist_Enrollment
-                                                                solve( !KU( sign(<'j-sig-ltk', j_fetching_pk, 
-                                                                                  pk(~j_apke_sk)>,
-                                                                                 ~j_sig_sk)
-                                                                       ) @ #vk.8 )
-                                                                  case Journalist_Enrollment
-                                                                  solve( !KU( pk(x) ) @ #vk.11 )
-                                                                    case Journalist_Enrollment_case_1
-                                                                    solve( !KU( sign(<'nr-sig', 
-                                                                                      pk(~j_sig_sk.1)>,
-                                                                                     ~ltk)
-                                                                           ) @ #vk.19 )
-                                                                      case Journalist_Enrollment
-                                                                      solve( !KU( sign(<'j-sig-ltk', 
-                                                                                        'g'^~j_fetching_sk, 
-                                                                                        j_apke_pk>,
-                                                                                       ~j_sig_sk.1)
-                                                                             ) @ #vk.21 )
-                                                                        case Journalist_Enrollment
-                                                                        solve( !KU( sign(<'j-sig-eph', 
-                                                                                          j_epke_pk, 
-                                                                                          pk(~j_eapke_sk)>,
-                                                                                         ~j_sig_sk)
-                                                                               ) @ #vk.18 )
-                                                                          case Journalist_Register_Ephemeral_Key
-                                                                          solve( !KU( pk(~j_eapke_sk)
-                                                                                 ) @ #vk.18 )
-                                                                            case Journalist_Register_Ephemeral_Key
-                                                                            solve( !KU( 'g'^~j_fetching_sk
-                                                                                   ) @ #vk.17 )
-                                                                              case Journalist_Enrollment
-                                                                              solve( !KU( pk(~j_epke_sk)
-                                                                                     ) @ #vk.18 )
-                                                                                case Journalist_Register_Ephemeral_Key
-                                                                                solve( SourceSession( ~sess
-                                                                                       ) @ #t1 )
-                                                                                  case Source_Recv
-                                                                                  solve( SourceSession( ~sess.1
-                                                                                         ) @ #t2 )
-                                                                                    case Source_Send
-                                                                                    solve( JournalistSession( ~sess.3
-                                                                                           ) @ #t4 )
-                                                                                      case Journalist_Send
-                                                                                      SOLVED // trace found
+              solve( !LongTerm_Source_Key( s_fetching_sk, s_pke_sk, s_apke_sk
+                     ) ▶₅ #t1 )
+                case Register_Source_Passphrase
+                solve( !Public_Newsroom_Key( $NR, pk(x.1) ) ▶₆ #t1 )
+                  case Register_Newsroom_Key
+                  solve( !LongTerm_Source_Key( kdf(<'fetch', ~passphrase>), s_pke_sk,
+                                               kdf(<'apke', ~passphrase>)
+                         ) ▶₀ #t2 )
+                    case Register_Source_Passphrase
+                    solve( !Public_Newsroom_Key( $NR, pk(x.1) ) ▶₁ #t2 )
+                      case Register_Newsroom_Key
+                      solve( !LongTerm_Journalist_APKE_Key( $J.1, ~j_apke_sk ) ▶₂ #t5 )
+                        case Journalist_Enrollment
+                        solve( !LongTerm_Journalist_SIG_Key( $NR, $J.1, ~j_sig_sk ) ▶₃ #t5 )
+                          case Journalist_Enrollment
+                          solve( !LongTerm_Journalist_FETCHING_Key( $J.1, ~j_fetching_sk ) ▶₄ #t5 )
+                            case Journalist_Enrollment
+                            solve( !Journalist_Epoch_Key( $J.2, ~j_epke_sk, ~j_eapke_sk, ~epoch
+                                   ) ▶₀ #t6 )
+                              case Journalist_Register_Epoch_Key
+                              solve( !Journalist_Enrolled( $NR.1, $J ) ▶₀ #t4 )
+                                case Journalist_Enrollment
+                                solve( !Journalist_Enrolled( $NR, $J.1 ) ▶₁ #t5 )
+                                  case Journalist_Enrollment
+                                  solve( SourceResponded( $S, $NR, ~sess ) ▶₀ #t1 )
+                                    case Source_ChallengeResponse_case_1
+                                    solve( Journalist_Recv( $J.1, pk(~j_eapke_sk), s_fetching_pk, s_pke_pk,
+                                                            pk(kdf(<'apke', ~passphrase>))
+                                           ) ▶₀ #t5 )
+                                      case Journalist_Recv_case_141
+                                      solve( (~sess.4 = ~sess.2)  ∥ (~sess.4 = ~sess.3) )
+                                        case case_1
+                                        solve( (~sess.4 = ~sess)  ∥ (~sess.4 = ~sess.1) )
+                                          case case_2
+                                          solve( Client_Out( ~sess, $NR, 'request' ) ▶₀ #vr.12 )
+                                            case Source_Query
+                                            solve( Client_Out( ~sess.2, $NR, ~id.4 ) ▶₀ #vr.25 )
+                                              case Journalist_ChallengeResponse
+                                              solve( Client_Out( ~sess.2, $NR, 'request' ) ▶₀ #vr.26 )
+                                                case Journalist_Query
+                                                solve( Client_Out( ~sess.2, $NR, 'request' ) ▶₀ #vr.27 )
+                                                  case Journalist_Query
+                                                  solve( Client_In( ~sess, $NR,
+                                                                    <
+                                                                     APKE_Enc(~j_apke_sk,
+                                                                              pk(kdf(<'apke', ~passphrase>)),
+                                                                              <'submission', ~msg>, $NR,
+                                                                              'g'^kdf(<'fetch', ~passphrase
+                                                                                      >)), 
+                                                                     ct2>
+                                                         ) ▶₁ #t1 )
+                                                    case ServerToClient_case_1
+                                                    solve( Client_Out( ~sess, $NR, ~id.4 ) ▶₀ #vr.33 )
+                                                      case Source_ChallengeResponse
+                                                      solve( Client_Out( ~sess, $NR, 'request' ) ▶₀ #vr.34 )
+                                                        case Source_Query
+                                                        solve( FetchToken( ~id.3 ) ▶₁ #vr.19 )
+                                                          case Source_Send_case_1
+                                                          solve( (~sess.4 = ~sess)  ∥ (~sess.4 = ~sess.1) )
+                                                            case case_2
+                                                            solve( FetchToken( ~id.2 ) ▶₁ #vr.29 )
+                                                              case Journalist_Send_case_269
+                                                              solve( (~sess.4 = ~sess.2)  ∥
+                                                                     (~sess.4 = ~sess.3) )
+                                                                case case_2
+                                                                solve( !Submission( $NR, ~id.1,
+                                                                                    <ct1, ct2.1, z, z.1>
+                                                                       ) ▶₁ #vr.10 )
+                                                                  case Journalist_Send
+                                                                  solve( !Submission( $NR, ~id,
+                                                                                      <ct1, ct2.2, z, z.1>
+                                                                         ) ▶₁ #vr.19 )
+                                                                    case Source_Send
+                                                                    solve( !Submission( $NR, ~id,
+                                                                                        <
+                                                                                         APKE_Enc(kdf(<
+                                                                                                       'apke', 
+                                                                                                       ~passphrase
+                                                                                                      >),
+                                                                                                  pk(~j_eapke_sk),
+                                                                                                  <
+                                                                                                   'submission', 
+                                                                                                   'g'^kdf(<
+                                                                                                            'fetch', 
+                                                                                                            ~passphrase
+                                                                                                           >), 
+                                                                                                   pk(kdf(<
+                                                                                                           'pke', 
+                                                                                                           ~passphrase
+                                                                                                          >)), 
+                                                                                                   ~msg.1>,
+                                                                                                  $NR,
+                                                                                                  'g'^~j_fetching_sk), 
+                                                                                         ct2.1, z, z.1>
+                                                                           ) ▶₁ #vr.20 )
+                                                                      case Source_Send
+                                                                      solve( !Submission( $NR, ~id.1,
+                                                                                          <
+                                                                                           APKE_Enc(~j_apke_sk,
+                                                                                                    pk(kdf(<
+                                                                                                            'apke', 
+                                                                                                            ~passphrase
+                                                                                                           >)),
+                                                                                                    <
+                                                                                                     'submission', 
+                                                                                                     ~msg>,
+                                                                                                    $NR,
+                                                                                                    'g'^kdf(<
+                                                                                                             'fetch', 
+                                                                                                             ~passphrase
+                                                                                                            >)), 
+                                                                                           ct2, z, z.1>
+                                                                             ) ▶₁ #vr.29 )
+                                                                        case Journalist_Send
+                                                                        solve( !APKE_MessageSpace( <
+                                                                                                    'submission', 
+                                                                                                    ~msg>
+                                                                               ) ▶₃ #t1 )
+                                                                          case Journalist_Send
+                                                                          solve( !PKE_MessageSpace( <'pk', 
+                                                                                                     pk(~j_apke_sk)
+                                                                                                    >
+                                                                                 ) ▶₄ #t1 )
+                                                                            case Journalist_Send_case_269
+                                                                            solve( (~sess.4 = ~sess.2)  ∥
+                                                                                   (~sess.4 = ~sess.3) )
+                                                                              case case_2
+                                                                              solve( !PKE_MessageSpace( <
+                                                                                                         'pk', 
+                                                                                                         pk(kdf(<
+                                                                                                                 'apke', 
+                                                                                                                 ~passphrase
+                                                                                                                >))
+                                                                                                        >
+                                                                                     ) ▶₆ #vr.12 )
+                                                                                case Source_Send_case_1
+                                                                                solve( (~sess.4 = ~sess)  ∥
+                                                                                       (~sess.4 = ~sess.1) )
+                                                                                  case case_2
+                                                                                  solve( !KU( sign(<'nr-sig', 
+                                                                                                    pk(x)>,
+                                                                                                   ~ltk)
+                                                                                         ) @ #vk.7 )
+                                                                                    case Journalist_Enrollment
+                                                                                    solve( !KU( sign(<
+                                                                                                      'j-sig-ltk', 
+                                                                                                      j_fetching_pk, 
+                                                                                                      pk(~j_apke_sk)
+                                                                                                     >,
+                                                                                                     ~j_sig_sk)
+                                                                                           ) @ #vk.8 )
+                                                                                      case Journalist_Enrollment
+                                                                                      solve( !KU( sign(<
+                                                                                                        'nr-sig', 
+                                                                                                        pk(x)
+                                                                                                       >,
+                                                                                                       ~ltk)
+                                                                                             ) @ #vk.19 )
+                                                                                        case Journalist_Enrollment
+                                                                                        solve( !KU( sign(<
+                                                                                                          'j-sig-ltk', 
+                                                                                                          'g'^~j_fetching_sk, 
+                                                                                                          j_apke_pk
+                                                                                                         >,
+                                                                                                         ~j_sig_sk.1)
+                                                                                               ) @ #vk.21 )
+                                                                                          case Journalist_Enrollment
+                                                                                          solve( !KU( sign(<
+                                                                                                            'j-sig-stk', 
+                                                                                                            j_epke_pk, 
+                                                                                                            pk(~j_eapke_sk), 
+                                                                                                            ~epoch
+                                                                                                           >,
+                                                                                                           ~j_sig_sk)
+                                                                                                 ) @ #vk.18 )
+                                                                                            case Journalist_Register_Epoch_Key
+                                                                                            solve( !KU( pk(~j_sig_sk)
+                                                                                                   ) @ #vk.10 )
+                                                                                              case Journalist_Enrollment
+                                                                                              solve( !KU( pk(~j_apke_sk)
+                                                                                                     ) @ #vk.15 )
+                                                                                                case Journalist_Enrollment
+                                                                                                solve( !KU( pk(~j_eapke_sk)
+                                                                                                       ) @ #vk.18 )
+                                                                                                  case Journalist_Register_Epoch_Key
+                                                                                                  solve( !KU( pk(~j_epke_sk)
+                                                                                                         ) @ #vk.18 )
+                                                                                                    case Journalist_Register_Epoch_Key
+                                                                                                    solve( SourceSession( ~sess
+                                                                                                           ) @ #t1 )
+                                                                                                      case Source_Recv
+                                                                                                      solve( SourceSession( ~sess.1
+                                                                                                             ) @ #t2 )
+                                                                                                        case Source_Send
+                                                                                                        solve( JournalistSession( ~sess.3
+                                                                                                               ) @ #t5 )
+                                                                                                          case Journalist_Send
+                                                                                                          solve( !KU( 'g'^~j_fetching_sk
+                                                                                                                 ) @ #vk.18 )
+                                                                                                            case Journalist_Enrollment
+                                                                                                            SOLVED // trace found
+                                                                                                          qed
+                                                                                                        qed
+                                                                                                      qed
+                                                                                                    qed
+                                                                                                  qed
+                                                                                                qed
+                                                                                              qed
+                                                                                            qed
+                                                                                          qed
+                                                                                        qed
+                                                                                      qed
                                                                                     qed
                                                                                   qed
                                                                                 qed
@@ -2568,9 +2895,9 @@ lemma Agreement_Source [reuse]:
     (Journalist_Received( j_eapke_pk, j_fetching_pk, nr, s_fetch_pk,
                           s_apke_pk, m
      ) @ #t) ⇒
-    ((((∃ id #x.
+    ((((∃ id e #x.
          (SourceSubmission( id, s_fetch_pk, s_apke_pk, j_eapke_pk, j_fetching_pk,
-                            nr, m
+                            nr, e, m
           ) @ #x) ∧
          (#x < #t)) ∨
        (¬(∃ #x. Source( s_apke_pk ) @ #x))) ∨
@@ -2583,9 +2910,9 @@ guarded formula characterizing all counter-examples:
                         s_apke_pk, m
    ) @ #t)
  ∧
-  (∀ id #x.
+  (∀ id e #x.
     (SourceSubmission( id, s_fetch_pk, s_apke_pk, j_eapke_pk, j_fetching_pk,
-                       nr, m
+                       nr, e, m
      ) @ #x)
    ⇒
     ¬(#x < #t)) ∧
@@ -2622,6 +2949,37 @@ guarded formula characterizing all counter-examples:
     ¬(#x < #t)) ∧
   (∀ #x. (Reveal_Journalist_APKE( j_apke_pk ) @ #x) ⇒ ¬(#x < #t)) ∧
   (∀ #x. (Reveal_Source_APKE( s_apke_pk ) @ #x) ⇒ ¬(#x < #t)) ∧
+  (∀ j_sig_pk #x.
+    (Reveal_Journalist_SIG_Key( nr, j_sig_pk ) @ #x) ⇒ ¬(#x < #t)) ∧
+  (∀ #x. (Reveal_Newsroom_Key( nr ) @ #x) ⇒ ¬(#x < #t))"
+*/
+by sorry
+
+lemma Agreement_JournalistEpochKey:
+  all-traces
+  "∀ id m #t s_fetch_pk s_apke_pk j_eapke_pk j_fetching_pk nr epoch.
+    (SourceSubmission( id, s_fetch_pk, s_apke_pk, j_eapke_pk, j_fetching_pk,
+                       nr, epoch, m
+     ) @ #t) ⇒
+    (((∃ eapke_sk #x.
+        ((IsJournalistEAPKEKey( eapke_sk, epoch ) @ #x) ∧
+         (j_eapke_pk = pk(eapke_sk))) ∧
+        (#x < #t)) ∨
+      (∃ j_sig_pk #x.
+        (Reveal_Journalist_SIG_Key( nr, j_sig_pk ) @ #x) ∧ (#x < #t))) ∨
+     (∃ #x. (Reveal_Newsroom_Key( nr ) @ #x) ∧ (#x < #t)))"
+/*
+guarded formula characterizing all counter-examples:
+"∃ id m #t s_fetch_pk s_apke_pk j_eapke_pk j_fetching_pk nr epoch.
+  (SourceSubmission( id, s_fetch_pk, s_apke_pk, j_eapke_pk, j_fetching_pk,
+                     nr, epoch, m
+   ) @ #t)
+ ∧
+  (∀ eapke_sk #x.
+    (IsJournalistEAPKEKey( eapke_sk, epoch ) @ #x) ∧
+    (j_eapke_pk = pk(eapke_sk))
+   ⇒
+    ¬(#x < #t)) ∧
   (∀ j_sig_pk #x.
     (Reveal_Journalist_SIG_Key( nr, j_sig_pk ) @ #x) ⇒ ¬(#x < #t)) ∧
   (∀ #x. (Reveal_Newsroom_Key( nr ) @ #x) ⇒ ¬(#x < #t))"
@@ -2743,9 +3101,9 @@ by sorry
 
 lemma Secrecy_SourceSubmission:
   all-traces
-  "∀ id s_fetch_pk s_apke_pk j_eapke_pk nr m j_fetching_pk #t.
+  "∀ id s_fetch_pk s_apke_pk j_eapke_pk nr e m j_fetching_pk #t.
     (SourceSubmission( id, s_fetch_pk, s_apke_pk, j_eapke_pk, j_fetching_pk,
-                       nr, m
+                       nr, e, m
      ) @ #t) ⇒
     ((((¬(∃ #x. K( m ) @ #x)) ∨
        (∃ #x. (Reveal_Newsroom_Key( nr ) @ #x) ∧ (#x < #t))) ∨
@@ -2760,9 +3118,9 @@ lemma Secrecy_SourceSubmission:
       (∃ #x. Reveal_Journalist_EAPKE( j_eapke_pk ) @ #x)))"
 /*
 guarded formula characterizing all counter-examples:
-"∃ id s_fetch_pk s_apke_pk j_eapke_pk nr m j_fetching_pk #t.
+"∃ id s_fetch_pk s_apke_pk j_eapke_pk nr e m j_fetching_pk #t.
   (SourceSubmission( id, s_fetch_pk, s_apke_pk, j_eapke_pk, j_fetching_pk,
-                     nr, m
+                     nr, e, m
    ) @ #t)
  ∧
   (∃ #x. (K( m ) @ #x)) ∧
