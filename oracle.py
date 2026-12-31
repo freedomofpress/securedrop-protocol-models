@@ -81,6 +81,33 @@ elif argv[1] == 'Auto_FetchingChallengeSecrecy':
     '!KU( ~id )',
     re.compile(r'!KU\( kdf\(<\$[^,]+, \'g\'\^'),
   ], lines)
+elif argv[1] == 'Executability':
+  match = matchAgainstList([
+    # Pin down the lemma's own epoch first: who started it, then the (single)
+    # transition that ended it.
+    re.compile(r'^!Epoch\( ~epoch \)'),
+    re.compile(r'^EpochState\( ~epoch \)'),
+    # The lemma allows only four sessions: identify any new session with one
+    # of them as soon as it appears, rather than exploring a fifth.
+    re.compile(r'^\(~sess'),
+    # Key premises have a single source each, and close degenerate branches
+    # (e.g. a fetching key of `one`) immediately.
+    re_keys,
+    '!Journalist_Enrolled',
+    # Then the protocol flow, in the order of the pre-epoch proof.
+    'SourceResponded(',
+    re.compile(r'^Journalist_Recv\('),
+    'Client_Out(',
+    'Client_In(',
+    'FetchToken(',
+    '!Submission(',
+    'MessageSpace(',
+    # Only adversary knowledge is left.  Take the signatures before the bare
+    # public keys: a signature has one honest source, which also fixes the key
+    # it covers, whereas `!KU( pk(x) )` splits over every kind of key.
+    re_signed_keys,
+    re.compile(r'^!KU\( pk\(~'),
+  ], lines)
 elif argv[1] == 'Secrecy_SourceSubmission':
   match = matchAgainstList([
     re_illegal_submission,

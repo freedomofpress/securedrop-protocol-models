@@ -1,6 +1,8 @@
 *.aes
+*.log
+*.out
+oom
 /server-scripts
 /.vscode
 /debug
 /tools
-/proof/*.log

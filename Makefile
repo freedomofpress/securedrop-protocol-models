@@ -1,5 +1,8 @@
 TAMARIN_RELEASE ?= tamarin-prover
 N_THREADS ?= 10
+# Extra GHC runtime options for Tamarin, e.g. "-M240G" to cap the heap below a
+# 256 GB job limit (slower, but garbage-collects instead of being OOM-killed).
+RTS_OPTS ?=
 PORT ?= 3001
 THEORY = securedrop.spthy
 PROOF_DIR = proof/
@@ -24,18 +27,18 @@ check-proofs-complete:
 
 .PHONY: interactive
 interactive:
-	@$(TAMARIN_RELEASE) +RTS -N$(N_THREADS) -RTS interactive --image-format=SVG --derivcheck-timeout=0 --port=$(PORT) "./"
+	@$(TAMARIN_RELEASE) +RTS -N$(N_THREADS) $(RTS_OPTS) -RTS interactive --image-format=SVG --derivcheck-timeout=0 --port=$(PORT) "./"
 
 # Keep make from deleting a freshly constructed proof as an intermediate file.
 .SECONDARY:
 
 $(PROOF_DIR)%.spthy: $(THEORY) oracle.py parts/*.spthy
 	mkdir -p $(PROOF_DIR)
-	@$(TAMARIN_RELEASE) +RTS -N$(N_THREADS) -RTS --derivcheck-timeout=0 --prove="$**" --output="$@" "$(THEORY)"
+	@$(TAMARIN_RELEASE) +RTS -N$(N_THREADS) $(RTS_OPTS) -RTS --derivcheck-timeout=0 --prove="$**" --output="$@" "$(THEORY)"
 
 $(PROOF_DIR)%.log: $(PROOF_DIR)%.spthy
-	@$(TAMARIN_RELEASE) +RTS -N$(N_THREADS) -RTS --derivcheck-timeout=0 "$<" > "$@" 2>&1
+	@$(TAMARIN_RELEASE) +RTS -N$(N_THREADS) $(RTS_OPTS) -RTS --derivcheck-timeout=0 "$<" > "$@" 2>&1
 
 debug/%.spthy: $(THEORY) oracle.py parts/*.spthy
 	mkdir -p debug
-	@$(TAMARIN_RELEASE) +RTS -N$(N_THREADS) -RTS --derivcheck-timeout=0 --oracle-only --stop-on-trace=sorry --prove="$**" --output="$@" "$(THEORY)"
+	@$(TAMARIN_RELEASE) +RTS -N$(N_THREADS) $(RTS_OPTS) -RTS --derivcheck-timeout=0 --oracle-only --stop-on-trace=sorry --prove="$**" --output="$@" "$(THEORY)"
