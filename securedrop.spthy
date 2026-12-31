@@ -308,7 +308,6 @@ rule Source_Send[color=#58a820,no_derivcheck]:
     , PrePQAttack()
     ]->
   [ !Submission($NR, ~id, cts)
-  , FetchToken(~id)
   , !APKE_MessageSpace(pt1)
   , !PKE_MessageSpace(pt2)
   , !NonPQSecKey(~x) ]
@@ -458,7 +457,6 @@ rule Journalist_Send[color=#0a0aff]:
     , PrePQAttack()
     ]->
   [ !Submission($NR, ~id, cts)
-  , FetchToken(~id)
   , !APKE_MessageSpace(pt1)
   , !PKE_MessageSpace(pt2)
   , !NonPQSecKey(~x) ]
@@ -485,11 +483,24 @@ rule ServerChallenge[color=#c24bb8,no_derivcheck]:
 
 rule ServerChallengeSuccess[color=#c24bb8]:
   [ Challenged($NR, ~sess, ~id, ct1, ct2)
-  , FetchToken(~id)
   , Server_In(~sess, $NR, ~id) ]
   --[ Fetched(~id)
     , PrePQAttack() ]->
   [ Server_Out(~sess, $NR, <ct1, ct2>) ]
+
+// The server can delete a submission at any time...
+rule Server_DeleteSubmission[color=#c24bb8]:
+  [ !Submission($NR, ~id, cts) ]
+  --[ SubmissionDeleted(~id) ]->
+  [ ]
+
+// ...so all other reads of it must precede deletion.
+restriction SubmissionAvailable:
+  "All id #t.
+    SubmissionDeleted(id) @ #t
+    ==> ( All nr ss #x. FetchStart(id, nr, ss) @ #x ==> #x < #t )
+      & ( All #x. Fetched(id) @ #x ==> #x < #t )
+      & ( All #x. DBRead(id) @ #x ==> #x < #t )"
 
 /**
  * We model submissions not using the secure channel (as one might expect), but
@@ -504,8 +515,7 @@ rule AdversarySubmit[color=#ff6961]:
     , AdversaryActivity()
     , AdversarySubmit(~id)
     , Submit(~id, cts) ]->
-  [ !Submission($NR, ~id, cts)
-  , FetchToken(~id) ]
+  [ !Submission($NR, ~id, cts) ]
 
 rule SubmissionAccess[color=#ff6961]:
   [ !PassiveCompromise($NR), !Submission($NR, ~id, cts) ]
@@ -515,9 +525,6 @@ rule SubmissionAccess[color=#ff6961]:
     , AdversaryActivity() ]->
   [ Out(~id)
   , Out(cts) ]
-
-restriction SubmissionAccessTime:
-  "All id #t1 #t2. DBRead(id) @ #t1 & Fetched(id) @ #t2 ==> #t1 < #t2"
 
 // RESTRICTIONS AND LEMMAS
 
